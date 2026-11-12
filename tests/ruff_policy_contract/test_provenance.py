@@ -39,7 +39,8 @@ from .reading import (
 #: The files this module reads beyond the ones every contract needs. The
 #: shared predicate only covers the configuration and the sampled module, so
 #: naming these here is what makes a partial checkout skip instead of raising
-#: ``FileNotFoundError`` out of ``lock_text`` or ``recipe_text``.
+#: ``RuffPolicyError`` out of ``lock_text``, ``makefile_text`` or
+#: ``uv_gate_text``.
 REQUIRED_FILES = (
     REPO_ROOT / "uv.lock",
     REPO_ROOT / "Makefile",
@@ -145,4 +146,3 @@ class TestRecipeReader:
         with pytest.raises(RuffPolicyError, match="cannot read"):
             provenance.makefile_text()
         assert not missing.exists()
-# weave: run 'weave explain tests/ruff_policy_contract/test_provenance.py' for per-hunk detail, 'weave check' to verify your resolution
