@@ -1161,10 +1161,10 @@ not imply a change in the others.
 make build
 ```
 
-`build` depends on `.venv`, so it creates or recreates the virtual environment
-when `pyproject.toml` changes and then runs `uv sync --group dev`. No separate
-install step is needed before any other target: every gate that needs the
-environment depends on `build` itself.
+`build` runs `scripts/uv_gate.py prepare --group dev`, which syncs the locked
+dev environment offline from uv's global cache and goes online once only when
+uv proves a file is missing. No separate install step is needed before any
+other target: every gate that needs the environment depends on `build` itself.
 
 ### Iterating
 
