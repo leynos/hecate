@@ -47,21 +47,6 @@ jobs:
         run: |
           for tool in mbake; do uv tool install ${tool}; done
 
-      # The Makefile scopes uv to repo-local cache and tool directories, so
-      # caching them preserves the Skylos tool environment, the duplication
-      # gate's script environment, and the pinned Pylint tool environment
-      # between runs. The Makefile and gate scripts pin those tool versions,
-      # so their hashes key the cache alongside the project lockfile.
-      - name: Cache uv tool and script environments
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            .uv-cache
-            .uv-tools
-          key: uv-envs-${{ runner.os }}-${{ hashFiles('uv.lock', 'Makefile') }}
-          restore-keys: |
-            uv-envs-${{ runner.os }}-
-
       - name: Validate Makefile
         run: mbake validate Makefile
 
