@@ -345,6 +345,9 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
+      # Reading the attestation store is how the release's provenance bundle
+      # is authenticated before the release becomes visible.
+      attestations: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -480,6 +483,21 @@ jobs:
             --publish dist/publish --index pypi-index.json \
             --assets release-assets.json --bundles dist/attestations \
             --release-bundle release-bundle
+          # The digest comparison proves the bundle names every shipped
+          # digest; this proves it is a signed attestation of those bytes
+          # rather than a file that merely names them. Every asset is
+          # downloaded so the verifier sees exactly what the release holds.
+          if [ "${present}" = true ]; then
+            release_run download-assets gh release download "${GITHUB_REF_NAME}" \
+              --dir release-assets
+            shopt -s nullglob
+            bundles=(dist/attestations/*.sigstore.json)
+            for asset in release-assets/*; do
+              case "${asset}" in *.sigstore.json) continue ;; esac
+              release_run provenance gh attestation verify "${asset}" \
+                --bundle "release-bundle/$(basename "${bundles[0]}")"
+            done
+          fi
       - name: Publish the GitHub Release
         id: publish
         env:

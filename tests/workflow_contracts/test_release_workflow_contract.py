@@ -29,7 +29,7 @@ _EXPECTED_PERMISSIONS: typ.Final = {
     "attest": {"contents": "read", "id-token": "write", "attestations": "write"},
     "publish-pypi": {"contents": "read", "id-token": "write"},
     "draft-release": {"contents": "write"},
-    "publish-release": {"contents": "write"},
+    "publish-release": {"contents": "write", "attestations": "read"},
 }
 _FETCH_INDEX = "Fetch the PyPI index"
 

@@ -188,6 +188,13 @@ def run_version_check(
     return completed, outputs(github_output)
 
 
+def unsigned_bundle(files: dict[str, bytes]) -> bytes:
+    """Return the same statement as :func:`attestation_bundle`, unsigned."""
+    document = json.loads(attestation_bundle(files))
+    document["dsseEnvelope"]["signatures"] = []
+    return json.dumps(document).encode()
+
+
 def attestation_bundle(files: dict[str, bytes]) -> bytes:
     """Return a Sigstore bundle attesting ``files`` by name and SHA-256.
 
@@ -210,7 +217,7 @@ def attestation_bundle(files: dict[str, bytes]) -> bytes:
         "dsseEnvelope": {
             "payloadType": "application/vnd.in-toto+json",
             "payload": base64.b64encode(json.dumps(statement).encode()).decode(),
-            "signatures": [],
+            "signatures": [{"keyid": "", "sig": "c2lnbmF0dXJl"}],
         },
     }
     return json.dumps(envelope).encode()

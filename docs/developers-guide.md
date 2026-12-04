@@ -1479,12 +1479,20 @@ ship. The run's attestation still reaches the repository's attestation store. A
 release is never published without a bundle, though, and the check reads the
 bundle's subjects: every digest the release ships must be one the bundle
 attests. If the release lacks the bundle, or holds one that covers only part of
-what it ships, the check fails and the release stays a draft. Recovery is to
-give the release a single attested build. When one run built every shipped
-file, attach that run's bundle and re-run. When the release mixes runs, upload
-the missing files from the original run's `release-dist` artefact to PyPI --
-PyPI accepts new filenames for an existing version -- so every shipped digest
-is that run's, attach its bundle, then re-run.
+what it ships, the check fails and the release stays a draft. The bundle is
+also authenticated with `gh attestation verify` before the release becomes
+visible, so a file that names the right digests without a signature over them
+is refused.
+
+Recovery is to give the release a single attested build, which is only possible
+while PyPI holds one build of the version. When one run built every shipped
+file, attach that run's bundle and re-run. When PyPI lacks files the original
+run built, upload them from that run's `release-dist` artefact before another
+run uploads its own; PyPI accepts new filenames for an existing version, so
+every shipped digest then belongs to that run and its bundle covers the
+release. Once a re-run has uploaded its own file under a new name, the version
+holds two builds and no bundle can attest all of it -- PyPI cannot delete a
+published file -- so delete the draft and publish a new version.
 
 Every step that reads PyPI or the GitHub Release says what it did.
 `scripts/release_report.sh`, which those steps source, writes one row per PyPI

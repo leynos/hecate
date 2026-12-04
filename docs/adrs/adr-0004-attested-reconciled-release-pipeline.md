@@ -261,13 +261,21 @@ tag's bundle to be on the release in every case, and it reads the bundle's
 subjects rather than trusting its filename: each shipped digest, taken from
 whichever destination holds it canonically, must appear among the digests the
 bundle attests. A name it does not cover is reported, and the release stays a
-draft. A release that mixes runs therefore cannot publish on one run's bundle,
-because that bundle attests only part of what ships. Recovery is to give the
-release a single attested build: attach the bundle from the run whose bytes it
-ships when that run built all of them, or upload the missing files from that
-run's `release-dist` artefact to PyPI -- which accepts new filenames for a
-version -- and re-run, so every shipped digest is the one run's. The check
-passes once the destinations agree and the bundle covers every shipped digest.
+draft. The bundle is then authenticated with `gh attestation verify` against
+the repository's attestation store, so a file that merely names the right
+digests, without a signature over them, is refused too.
+
+A release that mixes runs cannot publish on one run's bundle, because that
+bundle attests only part of what ships. Recovery is to give the release a
+single attested build, and that is only possible while PyPI holds one build of
+the version. When one run built every shipped file, attach its bundle and
+re-run. When PyPI lacks files the original run built, upload them from that
+run's `release-dist` artefact before another run uploads its own; PyPI accepts
+new filenames for a version, so every shipped digest then belongs to that run
+and its bundle covers the release. Once a re-run has uploaded its own file
+under a name the earlier run did not, the version holds two builds and no
+single bundle can attest all of it. PyPI cannot delete a published file, so
+that version cannot be completed: delete the draft and publish a new version.
 
 ### Sdist cardinality on every pull request
 

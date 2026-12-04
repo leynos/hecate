@@ -27,6 +27,7 @@ second upload of an existing asset name fails, as ``gh`` does without
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -114,9 +115,48 @@ def _gh_download(args: list[str]) -> int:
     return 0
 
 
+def _attested_digests(bundle: Path) -> frozenset[str]:
+    """Return the subject digests one fake bundle names."""
+    document = json.loads(bundle.read_text(encoding="utf-8"))
+    payload = base64.b64decode(document["dsseEnvelope"]["payload"])
+    statement = json.loads(payload)
+    return frozenset(subject["digest"]["sha256"] for subject in statement["subject"])
+
+
+def _is_signed(bundle: Path) -> bool:
+    """Return whether the fake bundle carries a signature."""
+    document = json.loads(bundle.read_text(encoding="utf-8"))
+    return bool(document["dsseEnvelope"]["signatures"])
+
+
+def _gh_attestation(args: list[str]) -> int:
+    """Serve ``gh attestation verify FILE --bundle BUNDLE``.
+
+    The real command verifies the bundle's signature chain and that the file's
+    digest is one of its subjects. The stand-in reads the same two facts from
+    the bundle the test supplied, so a workflow that skipped either check
+    would accept a bundle the real command rejects.
+    """
+    if args[1] != "verify":
+        print(f"unsupported attestation command {args[1]!r}", file=sys.stderr)
+        return 1
+    path = Path(args[2])
+    bundle = Path(args[args.index("--bundle") + 1])
+    if not _is_signed(bundle):
+        print(f"{bundle.name} carries no signature", file=sys.stderr)
+        return 1
+    if _digest(path) not in _attested_digests(bundle):
+        print(f"{path.name} is not attested by {bundle.name}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def gh(args: list[str]) -> int:
-    """Serve the ``gh release`` calls the release workflow makes."""
+    """Serve the ``gh release`` and ``gh attestation`` calls the workflow makes."""
+    if args[:1] == ["attestation"]:
+        return _gh_attestation(args)
     command = args[1] if len(args) > 1 else ""
+
     if command == "view":
         if "--jq" in args:
             # The workflow asks for one scalar field; `gh --jq` prints the
