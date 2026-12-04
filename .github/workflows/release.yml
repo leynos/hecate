@@ -495,7 +495,8 @@ jobs:
             for asset in release-assets/*; do
               case "${asset}" in *.sigstore.json) continue ;; esac
               release_run provenance gh attestation verify "${asset}" \
-                --bundle "release-bundle/$(basename "${bundles[0]}")"
+                --bundle "release-bundle/$(basename "${bundles[0]}")" \
+                --repo "${GH_REPO}"
             done
           fi
       - name: Publish the GitHub Release

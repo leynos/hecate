@@ -124,9 +124,19 @@ def _attested_digests(bundle: Path) -> frozenset[str]:
 
 
 def _is_signed(bundle: Path) -> bool:
-    """Return whether the fake bundle carries a signature."""
+    """Return whether a signature in the bundle covers its payload.
+
+    Real verification checks the signer's certificate and the transparency
+    log, which an offline stand-in cannot model. What it can model is the DSSE
+    rule that matters to the workflow's wiring: a signature must exist and must
+    cover the payload, so editing the statement without re-signing it is
+    detected.
+    """
     document = json.loads(bundle.read_text(encoding="utf-8"))
-    return bool(document["dsseEnvelope"]["signatures"])
+    envelope = document["dsseEnvelope"]
+    payload = envelope["payload"]
+    expected = base64.b64encode(hashlib.sha256(payload.encode()).digest()).decode()
+    return any(signature.get("sig") == expected for signature in envelope["signatures"])
 
 
 def _gh_attestation(args: list[str]) -> int:
@@ -143,7 +153,7 @@ def _gh_attestation(args: list[str]) -> int:
     path = Path(args[2])
     bundle = Path(args[args.index("--bundle") + 1])
     if not _is_signed(bundle):
-        print(f"{bundle.name} carries no signature", file=sys.stderr)
+        print(f"{bundle.name} has no signature covering its payload", file=sys.stderr)
         return 1
     if _digest(path) not in _attested_digests(bundle):
         print(f"{path.name} is not attested by {bundle.name}", file=sys.stderr)

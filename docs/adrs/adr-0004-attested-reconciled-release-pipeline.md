@@ -274,8 +274,9 @@ run's `release-dist` artefact before another run uploads its own; PyPI accepts
 new filenames for a version, so every shipped digest then belongs to that run
 and its bundle covers the release. Once a re-run has uploaded its own file
 under a name the earlier run did not, the version holds two builds and no
-single bundle can attest all of it. PyPI cannot delete a published file, so
-that version cannot be completed: delete the draft and publish a new version.
+single bundle can attest all of it, and PyPI refuses a filename it has already
+accepted even after the file is deleted, so that version cannot be repaired in
+place: delete the draft and publish a new version.
 
 ### Sdist cardinality on every pull request
 

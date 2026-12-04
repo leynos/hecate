@@ -132,6 +132,9 @@ class FakeRelease:
         """Return the environment that routes ``gh`` and ``curl`` to the fakes."""
         return {
             "PATH": os.pathsep.join((str(self.root / "tools"), os.defpath)),
+            # The publish-release job exports GH_REPO, and `gh attestation
+            # verify` refuses to run without a repository to check against.
+            "GH_REPO": "leynos/hecate",
             "FAKE_GITHUB_ASSETS": str(self.github),
             "FAKE_PYPI_FILES": str(self.pypi),
             "FAKE_CALLS": str(self.root / "calls.jsonl"),
@@ -212,12 +215,23 @@ def attestation_bundle(files: dict[str, bytes]) -> bytes:
         "predicateType": "https://slsa.dev/provenance/v1",
         "predicate": {},
     }
+    payload = base64.b64encode(json.dumps(statement).encode()).decode()
     envelope = {
         "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
         "dsseEnvelope": {
             "payloadType": "application/vnd.in-toto+json",
-            "payload": base64.b64encode(json.dumps(statement).encode()).decode(),
-            "signatures": [{"keyid": "", "sig": "c2lnbmF0dXJl"}],
+            "payload": payload,
+            # The stand-in signature covers the payload the way a DSSE
+            # signature does, so a test can tamper with the statement and
+            # leave a signature that no longer matches it.
+            "signatures": [
+                {
+                    "keyid": "",
+                    "sig": base64.b64encode(
+                        hashlib.sha256(payload.encode()).digest()
+                    ).decode(),
+                }
+            ],
         },
     }
     return json.dumps(envelope).encode()

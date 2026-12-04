@@ -1491,8 +1491,9 @@ run built, upload them from that run's `release-dist` artefact before another
 run uploads its own; PyPI accepts new filenames for an existing version, so
 every shipped digest then belongs to that run and its bundle covers the
 release. Once a re-run has uploaded its own file under a new name, the version
-holds two builds and no bundle can attest all of it -- PyPI cannot delete a
-published file -- so delete the draft and publish a new version.
+holds two builds and no bundle can attest all of it -- PyPI refuses a filename
+it has already accepted, even after the file is deleted -- so delete the draft
+and publish a new version.
 
 Every step that reads PyPI or the GitHub Release says what it did.
 `scripts/release_report.sh`, which those steps source, writes one row per PyPI
