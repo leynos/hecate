@@ -123,6 +123,13 @@ def test_a_failed_download_reports_its_own_class_not_the_earlier_2xx(
         "the record must carry the class of the response that failed, not the "
         "2xx an earlier download received"
     )
+    assert [call[-1] for call in fake.calls("curl")] == [
+        f"{FILES_URL}{_WHEEL}",
+        f"{FILES_URL}{_SDIST}",
+    ], (
+        "the loop must fetch the sdist only after the wheel succeeded, and must "
+        "make no further download once one fails"
+    )
 
 
 def test_nothing_to_fetch_is_recorded_as_no_response(tmp_path: pth.Path) -> None:
