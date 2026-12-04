@@ -257,13 +257,17 @@ claim cannot be checked.
 
 Withholding the bundle never means publishing without one. The release must
 carry the provenance of the bytes it ships, so the digest check requires the
-tag's bundle name to be on the release in every case: when this run can supply
-it, and when only the run that built those bytes could. A run that reconciles
-onto another run's bytes and finds no bundle on the release therefore fails
-before the release becomes visible, and the release stays a draft. Recovery is
-to attach the bundle built by the run whose bytes the release ships, then
-re-run; the release publishes once the check finds both destinations and the
-provenance in agreement.
+tag's bundle to be on the release in every case, and it reads the bundle's
+subjects rather than trusting its filename: each shipped digest, taken from
+whichever destination holds it canonically, must appear among the digests the
+bundle attests. A name it does not cover is reported, and the release stays a
+draft. A release that mixes runs therefore cannot publish on one run's bundle,
+because that bundle attests only part of what ships. Recovery is to give the
+release a single attested build: attach the bundle from the run whose bytes it
+ships when that run built all of them, or upload the missing files from that
+run's `release-dist` artefact to PyPI -- which accepts new filenames for a
+version -- and re-run, so every shipped digest is the one run's. The check
+passes once the destinations agree and the bundle covers every shipped digest.
 
 ### Sdist cardinality on every pull request
 

@@ -362,6 +362,75 @@ def absent_bundles(
     ]
 
 
+def shipped_digests(
+    names: cabc.Iterable[str],
+    pypi_digests: cabc.Mapping[str, str],
+    github_digests: cabc.Mapping[str, str | None],
+    local_digests: cabc.Mapping[str, str],
+) -> dict[str, str | None]:
+    """Map each staged name to the digest of the bytes the release will ship.
+
+    The digest is the canonical source's, resolved exactly as
+    :func:`canonical_digest` resolves it, so a name reconciled onto an earlier
+    run's bytes reports that run's digest rather than this run's.
+
+    Parameters
+    ----------
+    names : collections.abc.Iterable[str]
+        The staged names, as returned by ``State.names``.
+    pypi_digests : collections.abc.Mapping[str, str]
+        PyPI's SHA-256 hex digest for each name it holds.
+    github_digests : collections.abc.Mapping[str, str | None]
+        The GitHub Release's digest per asset, ``None`` when GitHub reports none.
+    local_digests : collections.abc.Mapping[str, str]
+        This run's SHA-256 hex digest for each staged name it hashed.
+
+    Returns
+    -------
+    dict[str, str | None]
+        The canonical digest per name, ``None`` when the chosen listing
+        reported none.
+
+    """
+    return {
+        name: canonical_digest(name, pypi_digests, github_digests, local_digests)[1]
+        for name in names
+    }
+
+
+def provenance_gaps(
+    shipped: cabc.Mapping[str, str | None],
+    attested: cabc.Iterable[str],
+) -> list[str]:
+    """Describe each shipped artefact the release's bundle does not attest.
+
+    A bundle names its subjects by digest, so presence of the file proves
+    nothing about what it covers: an earlier run's bundle covers that run's
+    build, which on a mixed-run release is only part of what ships. Comparing
+    digests is what makes the provenance claim checkable.
+
+    Parameters
+    ----------
+    shipped : collections.abc.Mapping[str, str | None]
+        The canonical digest per staged name; ``None`` when unknown.
+    attested : collections.abc.Iterable[str]
+        The SHA-256 hex digests the release's bundle names as subjects.
+
+    Returns
+    -------
+    list[str]
+        One message per uncovered name, sorted; empty when the bundle covers
+        every shipped digest.
+
+    """
+    covered = set(attested)
+    return [
+        f"{name} has no provenance in the release's bundle"
+        for name, digest in sorted(shipped.items())
+        if digest is None or digest not in covered
+    ]
+
+
 @dc.dataclass(frozen=True, slots=True)
 class Verification:
     """The plain values one verification decision is made from.
@@ -369,6 +438,10 @@ class Verification:
     No path, and no index or release adapter type, appears here. A caller that
     holds the digests and the bundle filenames can therefore exercise the whole
     rule -- including which bundles are required -- without a filesystem.
+
+    ``attested_digests`` is the release's own provenance: the digests its
+    bundle names as subjects, or ``None`` when the release holds no bundle at
+    all.
     """
 
     names: tuple[str, ...]
@@ -376,6 +449,7 @@ class Verification:
     github_digests: cabc.Mapping[str, str | None]
     local_digests: cabc.Mapping[str, str]
     bundle_filenames: tuple[str, ...]
+    attested_digests: frozenset[str] | None = None
 
 
 def unwitnessed_bundles(
@@ -417,13 +491,15 @@ def unwitnessed_bundles(
 def verification_problems(facts: Verification) -> list[str]:
     """Describe every artefact or bundle the two destinations disagree on.
 
-    Every bundle name this run attested must appear on the release, whether or
-    not the bundle describes the bytes the release ships. When it does, the
-    bundle is the release's provenance and the ordinary message applies. When
-    the release ships another run's bytes, this run's bundle cannot be
-    attached -- see :func:`attests_shipped_bytes` -- but the release must not
-    be published without provenance either, so the missing bundle is reported
-    as a failure with its recovery. The rule is a function of ``facts`` alone.
+    Provenance is checked against the digests the release's bundle actually
+    names, not merely against its filename. When ``facts.attested_digests`` is
+    given, every shipped digest must appear among them, so a mixed-run release
+    whose bundle covers only part of what ships is refused. When the release
+    holds no bundle at all, the bundle this run could supply is required: the
+    ordinary message applies when it describes the shipped bytes, and
+    :func:`unwitnessed_bundles` names the recovery when only another run could
+    supply it. See :func:`attests_shipped_bytes`. The rule is a function of
+    ``facts`` alone.
 
     Parameters
     ----------
@@ -444,6 +520,19 @@ def verification_problems(facts: Verification) -> list[str]:
 
     """
     problems = mismatches(facts.names, facts.pypi_digests, facts.github_digests)
+    if facts.attested_digests is not None:
+        return [
+            *problems,
+            *provenance_gaps(
+                shipped_digests(
+                    facts.names,
+                    facts.pypi_digests,
+                    facts.github_digests,
+                    facts.local_digests,
+                ),
+                facts.attested_digests,
+            ),
+        ]
     if not attests_shipped_bytes(
         facts.names, facts.pypi_digests, facts.github_digests, facts.local_digests
     ):

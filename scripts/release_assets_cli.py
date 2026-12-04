@@ -15,7 +15,9 @@ and Python 3.13 defaults. Each subcommand is one step of ``release.yml``:
 ``carryover`` (``draft-release``), ``stage-pypi`` (``publish-pypi``), then
 ``stage-github``, ``check-fetched``, and ``verify`` (``publish-release``), plus
 ``index-expected``, which the post-upload index re-read polls until the listing
-catches up with that upload. ``stage-pypi`` also reads the release snapshot's
+catches up with that upload, and ``bundle-present``, which tells the
+verification step whether the release holds a bundle worth downloading.
+``stage-pypi`` also reads the release snapshot's
 draft flag, so a name a published release can never hold stops the run before
 the upload. The reconciliation logic itself lives in
 ``scripts/release_assets.py`` with its rules in ``scripts/release_policy.py``;
@@ -40,6 +42,7 @@ from scripts.release_assets import (
     verify,
     write_output,
 )
+from scripts.release_index import local_names
 from scripts.release_index import release_is_published
 from scripts.release_policy import carryover, missing_from_index
 
@@ -56,6 +59,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--index", type=Path)
     parser.add_argument("--github-files", type=Path)
     parser.add_argument("--bundles", type=Path)
+    parser.add_argument("--release-bundle", type=Path)
     parser.add_argument("--output", type=Path)
     # The post-upload index poll re-runs `index-expected` until it passes; a
     # failure there is the expected first answer, not a release failure, so it
@@ -120,9 +124,23 @@ def _check_fetched(state: State, args: argparse.Namespace) -> None:
     check_fetched(state, _path(args, "output"))
 
 
+def _bundle_present(state: State, args: argparse.Namespace) -> None:
+    """Print whether the release already holds a bundle this run attested.
+
+    The workflow reads this to decide whether to download the release's
+    provenance for inspection; ``gh release download --pattern`` fails when
+    nothing matches, and a release without a bundle is an expected state the
+    verification step reports itself.
+    """
+    filenames = local_names(_path(args, "bundles"))
+    print("true" if set(filenames) & set(state.github) else "false")
+
+
 def _verify(state: State, args: argparse.Namespace) -> None:
-    """Fail on any artefact or bundle the two destinations disagree on."""
-    problems = verify(state, _path(args, "bundles"))
+    """Fail on any artefact, bundle, or provenance gap the release has."""
+    problems = verify(
+        state, _path(args, "bundles"), args.release_bundle
+    )
     if problems:
         raise ReleaseAssetError("; ".join(problems))
     print(
@@ -138,6 +156,7 @@ _COMMANDS: dict[str, cabc.Callable[[State, argparse.Namespace], None]] = {
     "check-fetched": _check_fetched,
     "index-expected": _index_expected,
     "verify": _verify,
+    "bundle-present": _bundle_present,
 }
 
 

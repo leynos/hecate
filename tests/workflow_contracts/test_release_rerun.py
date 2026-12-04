@@ -19,7 +19,13 @@ import sys
 import pytest
 
 from . import release_scenario as scene
-from .release_workflow import FakeRelease, outputs, run_bash, step_script
+from .release_workflow import (
+    FakeRelease,
+    attestation_bundle,
+    outputs,
+    run_bash,
+    step_script,
+)
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32",
@@ -77,7 +83,11 @@ def test_a_pypi_only_name_uploads_when_the_bundle_is_already_attached(
         (fake.pypi / name).write_bytes(f"published {name}".encode())
         if name != scene.PYPI_ONLY:
             shutil.copyfile(fake.pypi / name, fake.github / name)
-    (fake.github / scene.BUNDLE).write_bytes(b"bundle")
+    (fake.github / scene.BUNDLE).write_bytes(
+        scene.attestation_bundle({
+            name: f"published {name}".encode() for name in scene.ARTEFACTS
+        })
+    )
 
     cwd = scene.publish_release(fake)
 
@@ -191,4 +201,56 @@ def test_an_interrupted_run_cannot_publish_without_the_original_bundle(
     )
     assert not [call for call in fake.calls("gh") if call[:2] == ["release", "edit"]], (
         "a failed check must leave the release a draft"
+    )
+
+
+def test_a_recovered_bundle_must_cover_every_byte_the_release_ships(
+    fake: FakeRelease,
+) -> None:
+    """A mixed-run release cannot publish on a bundle that covers part of it.
+
+    A first run uploaded only the wheel to PyPI and stopped before attaching
+    its bundle. The re-run rebuilds different bytes, so the release ends up
+    shipping the first run's wheel beside the re-run's sdist -- a set no single
+    run attested. Attaching the first run's bundle, as the recovery instructs,
+    leaves the check reading subjects rather than a filename: the sdist is
+    uncovered, so the release stays a draft.
+    """
+    for name in scene.ARTEFACTS:
+        (fake.pypi / name).unlink(missing_ok=True)
+        (fake.github / name).unlink(missing_ok=True)
+    (fake.pypi / scene.PYPI_ONLY).write_bytes(b"the first run's wheel")
+
+    # The re-run completes the PyPI side: it uploads the three names the
+    # interrupted run never sent, so the release now mixes both builds.
+    scene.draft_and_publish_pypi(fake)
+    cwd, env = scene.job_directory(fake, "publish-release")
+    for name in scene.PUBLISH_STEPS:
+        scene.run_required("publish-release", name, cwd, env)
+    scene.run_required(
+        "publish-release", "Upload the assets the release lacks", cwd, env
+    )
+    scene.run_required("publish-release", "Re-fetch the PyPI index", cwd, env)
+    # The documented recovery: attach the bundle the first run attested.
+    (fake.github / scene.BUNDLE).write_bytes(
+        attestation_bundle({
+            scene.PYPI_ONLY: b"the first run's wheel",
+            scene.GITHUB_ONLY: b"the first run's sdist",
+        })
+    )
+
+    completed = run_bash(
+        step_script("publish-release", "Check both destinations hold the same bytes"),
+        cwd,
+        fake.env(GITHUB_REF_NAME=scene.TAG, GITHUB_OUTPUT=str(cwd / "output")),
+    )
+
+    assert completed.returncode != 0, (
+        "a bundle that covers part of the release must not let it publish"
+    )
+    assert f"{scene.NEITHER} has no provenance" in completed.stderr, (
+        "the check must name the artefact the bundle does not attest"
+    )
+    assert not [call for call in fake.calls("gh") if call[:2] == ["release", "edit"]], (
+        "the release must stay a draft until every shipped digest is attested"
     )

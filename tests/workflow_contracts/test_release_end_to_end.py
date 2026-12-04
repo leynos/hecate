@@ -40,7 +40,7 @@ import pytest
 
 from . import release_scenario as scene
 from .ci_workflows import ROOT
-from .release_workflow import FakeRelease, run_version_check
+from .release_workflow import FakeRelease, attestation_bundle, run_version_check
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32",
@@ -182,11 +182,12 @@ def _release_dist(output: pth.Path, version: str, dist: pth.Path) -> pth.Path:
     real build, so every later job reads the files ``uv build`` wrote.
     """
     (dist / "publish").mkdir(parents=True)
-    for name, content in _built_files(output).items():
+    built = _built_files(output)
+    for name, content in built.items():
         (dist / "publish" / name).write_bytes(content)
     (dist / "attestations").mkdir()
     bundle = f"hecate-enforce-v{version}.sigstore.json"
-    (dist / "attestations" / bundle).write_bytes(b"bundle")
+    (dist / "attestations" / bundle).write_bytes(attestation_bundle(built))
     return dist
 
 
@@ -206,9 +207,10 @@ def test_a_complete_release_publishes_and_a_rerun_uploads_nothing(
     assert scene.holdings(fake.pypi) == expected, (
         "PyPI must hold this run's bytes for every name"
     )
-    assert scene.holdings(fake.github) == {**expected, scene.BUNDLE: b"bundle"}, (
-        "the release must ship the same bytes plus the bundle it attests"
-    )
+    assert scene.holdings(fake.github) == {
+        **expected,
+        scene.BUNDLE: attestation_bundle(expected),
+    }, "the release must ship the same bytes plus the bundle it attests"
     edits = [call for call in fake.calls("gh") if call[:2] == ["release", "edit"]]
     assert edits, "the run must un-draft the release once everything agrees"
     assert any("--draft=false" in call for call in edits), (
@@ -309,9 +311,10 @@ def test_a_real_build_reaches_both_destinations_and_a_rerun_changes_nothing(
     assert scene.holdings(fake.pypi) == first_bytes, (
         "PyPI must hold exactly the bytes `uv build` produced"
     )
-    assert scene.holdings(fake.github) == {**first_bytes, bundle: b"bundle"}, (
-        "the release must ship the built bytes plus the bundle it attests"
-    )
+    assert scene.holdings(fake.github) == {
+        **first_bytes,
+        bundle: attestation_bundle(first_bytes),
+    }, "the release must ship the built bytes plus the bundle it attests"
 
     uploads = len([c for c in fake.calls("gh") if c[:2] == ["release", "upload"]])
     second = _uv_build(tmp_path / "second-build")
@@ -335,9 +338,10 @@ def test_a_real_build_reaches_both_destinations_and_a_rerun_changes_nothing(
     assert scene.holdings(fake.pypi) == first_bytes, (
         "PyPI's immutable bytes must survive a rebuild"
     )
-    assert scene.holdings(fake.github) == {**first_bytes, bundle: b"bundle"}, (
-        "the release must keep the bytes it published, whatever the rebuild holds"
-    )
+    assert scene.holdings(fake.github) == {
+        **first_bytes,
+        bundle: attestation_bundle(first_bytes),
+    }, "the release must keep the bytes it published, whatever the rebuild holds"
 
 
 @pytest.mark.timeout(120)

@@ -1476,11 +1476,15 @@ already holds. It is attached only when every artefact's canonical bytes are
 the ones this run built; a re-run that rebuilt different bytes withholds it,
 because the attestation would otherwise describe bytes the release does not
 ship. The run's attestation still reaches the repository's attestation store. A
-release is never published without a bundle, though. If the release lacks the
-bundle and this run cannot truthfully supply one, the digest check fails and
-the release stays a draft. Attach the bundle built by the run whose bytes the
-release ships, then re-run; the check then finds the destinations and the
-provenance in agreement and the release publishes.
+release is never published without a bundle, though, and the check reads the
+bundle's subjects: every digest the release ships must be one the bundle
+attests. If the release lacks the bundle, or holds one that covers only part of
+what it ships, the check fails and the release stays a draft. Recovery is to
+give the release a single attested build. When one run built every shipped
+file, attach that run's bundle and re-run. When the release mixes runs, upload
+the missing files from the original run's `release-dist` artefact to PyPI --
+PyPI accepts new filenames for an existing version -- so every shipped digest
+is that run's, attach its bundle, then re-run.
 
 Every step that reads PyPI or the GitHub Release says what it did.
 `scripts/release_report.sh`, which those steps source, writes one row per PyPI

@@ -34,6 +34,7 @@ from scripts.release_index import (
     ReleaseAssetError,
     check_digest,
     local_names,
+    read_bundle_subjects,
     read_github_assets,
     read_pypi_index,
     sha256_of,
@@ -397,7 +398,26 @@ def check_fetched(state: State, output: Path) -> None:
         check_digest(output / name, state.pypi[name].sha256)
 
 
-def verify(state: State, bundles: Path) -> list[str]:
+def _release_attestations(
+    directory: Path | None, filenames: cabc.Iterable[str], github: cabc.Mapping[str, str | None]
+) -> frozenset[str] | None:
+    """Return the digests the release's own bundle names, or ``None`` if absent.
+
+    The workflow downloads the release's bundle beside this step; a release
+    that holds none leaves this ``None``, which the rule reports as missing
+    provenance rather than as an unreadable bundle.
+    """
+    if directory is None:
+        return None
+    for name in filenames:
+        if name in github:
+            return read_bundle_subjects(directory / name)
+    return None
+
+
+def verify(
+    state: State, bundles: Path, release_bundle: Path | None = None
+) -> list[str]:
     """Describe every artefact or bundle the two destinations disagree on.
 
     This is the boundary: the staged names, their digests and the bundle
@@ -413,6 +433,10 @@ def verify(state: State, bundles: Path) -> list[str]:
         The staged artefacts and both destinations' holdings.
     bundles : Path
         The Sigstore bundles this run attested.
+    release_bundle : Path | None
+        The directory holding the bundle downloaded from the release, or
+        ``None`` when the release holds none. The digests it attests decide
+        whether the release's provenance covers every shipped artefact.
 
     Returns
     -------
@@ -430,13 +454,17 @@ def verify(state: State, bundles: Path) -> list[str]:
 
     """
     names = state.names()
+    filenames = bundle_names(bundles)
     return verification_problems(
         Verification(
             names=names,
             pypi_digests={name: file.sha256 for name, file in state.pypi.items()},
             github_digests=state.github,
             local_digests=state.local_digests(names),
-            bundle_filenames=bundle_names(bundles),
+            bundle_filenames=filenames,
+            attested_digests=_release_attestations(
+                release_bundle, filenames, state.github
+            ),
         )
     )
 

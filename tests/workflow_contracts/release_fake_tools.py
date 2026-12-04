@@ -92,11 +92,25 @@ def _gh_upload(files: list[str]) -> int:
 
 
 def _gh_download(args: list[str]) -> int:
-    """Copy the asset ``--pattern`` names into ``--dir``."""
-    pattern = args[args.index("--pattern") + 1]
+    """Copy each asset matching ``--pattern`` into ``--dir``.
+
+    ``gh`` accepts a glob and fails when nothing matches, which is how the
+    workflow fetches the release's provenance bundle.
+    """
+    patterns = [args[index + 1] for index, arg in enumerate(args) if arg == "--pattern"]
     target = Path(args[args.index("--dir") + 1])
     target.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(_directory("FAKE_GITHUB_ASSETS") / pattern, target / pattern)
+    assets = _directory("FAKE_GITHUB_ASSETS")
+    matched = [
+        path
+        for path in sorted(assets.iterdir())
+        if not patterns or any(path.match(pattern) for pattern in patterns)
+    ]
+    if not matched:
+        print("no assets matched", file=sys.stderr)
+        return 1
+    for path in matched:
+        shutil.copyfile(path, target / path.name)
     return 0
 
 

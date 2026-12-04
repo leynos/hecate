@@ -14,6 +14,8 @@ resolves no third-party code and every network call stays in the workflow's
 
 from __future__ import annotations
 
+import base64
+import binascii
 import dataclasses as dc
 import hashlib
 import json
@@ -195,3 +197,41 @@ def check_digest(path: Path, expected: str | None) -> None:
     if expected is None or actual != expected:
         msg = f"{path.name} has sha256 {actual}, expected {expected}"
         raise ReleaseAssetError(msg)
+
+
+def read_bundle_subjects(path: Path) -> frozenset[str]:
+    """Return every SHA-256 digest a Sigstore bundle names as a subject.
+
+    A bundle produced by ``actions/attest-build-provenance`` is a Sigstore
+    bundle whose DSSE payload is an in-toto statement. The statement's
+    ``subject`` list names each attested file and its digest; those digests are
+    what the release's provenance claim actually covers, so they are what a
+    caller compares with the bytes the release ships.
+
+    Parameters
+    ----------
+    path : Path
+        The bundle file, as downloaded from the GitHub Release.
+
+    Returns
+    -------
+    frozenset[str]
+        The lowercase SHA-256 hex digest of every subject in the statement.
+
+    Raises
+    ------
+    ReleaseAssetError
+        If the file is not a readable attestation bundle.
+
+    """
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+        payload = base64.b64decode(document["dsseEnvelope"]["payload"])
+        statement = json.loads(payload)
+        return frozenset(
+            str(subject["digest"]["sha256"]).lower()
+            for subject in statement["subject"]
+        )
+    except (KeyError, TypeError, ValueError, binascii.Error) as error:
+        msg = f"{path.name} is not a readable attestation bundle"
+        raise ReleaseAssetError(msg) from error

@@ -464,9 +464,22 @@ jobs:
           . scripts/release_report.sh
           release_run verify-assets gh release view "${GITHUB_REF_NAME}" \
             --json assets > release-assets.json
+          # The release's own bundle is what its provenance claim covers, so
+          # read it rather than trusting the filename: a bundle another run
+          # attached need not describe every byte this release ships. A
+          # release holding no bundle is reported by the check itself.
+          mkdir -p release-bundle
+          present=$(python3 -m scripts.release_assets_cli bundle-present \
+            --publish dist/publish --assets release-assets.json \
+            --bundles dist/attestations)
+          if [ "${present}" = true ]; then
+            release_run download-bundle gh release download "${GITHUB_REF_NAME}" \
+              --pattern '*.sigstore.json' --dir release-bundle
+          fi
           release_run verify python3 -m scripts.release_assets_cli verify \
             --publish dist/publish --index pypi-index.json \
-            --assets release-assets.json --bundles dist/attestations
+            --assets release-assets.json --bundles dist/attestations \
+            --release-bundle release-bundle
       - name: Publish the GitHub Release
         id: publish
         env:

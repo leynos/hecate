@@ -17,6 +17,8 @@ import typing as typ
 from scripts import release_assets
 from scripts.release_assets import PypiFile, State
 
+from .release_workflow import attestation_bundle
+
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
     import pathlib as pth
@@ -107,11 +109,12 @@ def reported_names(problems: cabc.Iterable[str]) -> set[str]:
     return {problem.split()[0] for problem in problems}
 
 
-def write_bundles(run_root: pth.Path) -> pth.Path:
-    """Write this run's bundle and return the directory holding it."""
+def write_bundles(run_root: pth.Path, dist: pth.Path) -> pth.Path:
+    """Write this run's bundle, attesting its build, and return its directory."""
     bundles = run_root / "bundles"
     bundles.mkdir(parents=True)
-    (bundles / "run.sigstore.json").write_bytes(b"bundle")
+    built = {path.name: path.read_bytes() for path in dist.iterdir()}
+    (bundles / "run.sigstore.json").write_bytes(attestation_bundle(built))
     return bundles
 
 
@@ -206,8 +209,15 @@ def publish_release(
         destinations.github[path.name] = path.read_bytes()
     # Verification reads both destinations as they stand now, exactly as the
     # workflow's digest check does after it re-fetches the index and assets.
+    # The release's own bundle decides what its provenance covers, so it is
+    # downloaded and read the way the workflow reads it.
     verified = state_of(publish, destinations)
-    problems = release_assets.verify(verified, bundles)
+    release_bundle = run_root / "release-bundle"
+    release_bundle.mkdir(exist_ok=True)
+    held = destinations.github.get("run.sigstore.json")
+    if held is not None:
+        (release_bundle / "run.sigstore.json").write_bytes(held)
+    problems = release_assets.verify(verified, bundles, release_bundle)
     return Outcome(destinations, problems, published=not problems)
 
 
@@ -246,7 +256,7 @@ def release_pass(
     run_root = root / options.label
     shutil.rmtree(run_root, ignore_errors=True)
     dist = write_build(run_root / "build", options.build, options.names)
-    bundles = write_bundles(run_root)
+    bundles = write_bundles(run_root, dist)
 
     after_pypi, interrupted = publish_pypi(run_root, dist, destinations, upload)
     if interrupted:

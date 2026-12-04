@@ -81,7 +81,7 @@ def test_the_bundle_is_attached_when_every_artefact_is_this_runs_build(
     scene.draft_and_publish_pypi(fake)
     scene.publish_release(fake)
 
-    assert (fake.github / scene.BUNDLE).read_bytes() == b"bundle", (
+    assert (fake.github / scene.BUNDLE).read_bytes() == scene.local_bundle(), (
         "the bundle attests exactly the bytes both destinations now hold"
     )
 

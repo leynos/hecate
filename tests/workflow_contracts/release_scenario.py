@@ -18,6 +18,7 @@ import pytest
 
 from .release_workflow import (
     FakeRelease,
+    attestation_bundle,
     fake_release,
     link_scripts,
     outputs,
@@ -57,6 +58,11 @@ def local(name: str) -> bytes:
     return f"rebuilt {name}".encode()
 
 
+def local_bundle() -> bytes:
+    """Return a bundle attesting every artefact this run's build produced."""
+    return attestation_bundle({name: local(name) for name in ARTEFACTS})
+
+
 @dc.dataclass(frozen=True, slots=True)
 class Job:
     """How one job's workspace is staged.
@@ -91,7 +97,7 @@ def job_directory(
             (cwd / "dist" / "publish").mkdir(parents=True, exist_ok=True)
             (cwd / "dist" / "publish" / name).write_bytes(local(name))
         (cwd / "dist" / "attestations").mkdir(parents=True)
-        (cwd / "dist" / "attestations" / BUNDLE).write_bytes(b"bundle")
+        (cwd / "dist" / "attestations" / BUNDLE).write_bytes(local_bundle())
     else:
         shutil.copytree(options.dist_from, cwd / "dist")
     link_scripts(cwd)

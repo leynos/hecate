@@ -10,7 +10,9 @@ and PyPI.
 
 from __future__ import annotations
 
+import base64
 import dataclasses as dc
+import hashlib
 import json
 import os
 import pathlib as pth
@@ -184,3 +186,31 @@ def run_version_check(
         {"TAG": f"v{tag_version}", "GITHUB_OUTPUT": str(github_output)},
     )
     return completed, outputs(github_output)
+
+
+def attestation_bundle(files: dict[str, bytes]) -> bytes:
+    """Return a Sigstore bundle attesting ``files`` by name and SHA-256.
+
+    The release now reads the bundle's subjects, so a stand-in must carry a
+    real in-toto statement rather than opaque bytes: the payload is the
+    base64url-free base64 form ``actions/attest-build-provenance`` writes, and
+    only the subjects matter to the release's check.
+    """
+    statement = {
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [
+            {"name": name, "digest": {"sha256": hashlib.sha256(data).hexdigest()}}
+            for name, data in sorted(files.items())
+        ],
+        "predicateType": "https://slsa.dev/provenance/v1",
+        "predicate": {},
+    }
+    envelope = {
+        "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+        "dsseEnvelope": {
+            "payloadType": "application/vnd.in-toto+json",
+            "payload": base64.b64encode(json.dumps(statement).encode()).decode(),
+            "signatures": [],
+        },
+    }
+    return json.dumps(envelope).encode()
