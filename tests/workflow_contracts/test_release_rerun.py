@@ -5,6 +5,10 @@ adds no second provenance bundle, and overwrites nothing. These tests run the
 checked-in steps twice, or seed both destinations as a completed first run
 would leave them, and assert that the second pass is a no-op. The staging and
 reconciliation helpers they share live in ``release_scenario.py``.
+
+One test covers the opposite outcome: a first run interrupted before it could
+attach its bundle leaves a release a re-run cannot publish, because the re-run
+holds no provenance for the bytes the release ships.
 """
 
 from __future__ import annotations
@@ -15,7 +19,7 @@ import sys
 import pytest
 
 from . import release_scenario as scene
-from .release_workflow import FakeRelease, outputs
+from .release_workflow import FakeRelease, outputs, run_bash, step_script
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32",
@@ -24,7 +28,15 @@ pytestmark = pytest.mark.skipif(
 
 
 def test_a_rerun_after_success_uploads_nothing(fake: FakeRelease) -> None:
-    """A second complete run finds every name on both sides and changes nothing."""
+    """A second complete run finds every name on both sides and changes nothing.
+
+    Both destinations start empty, so the first run builds and attests every
+    name and publishes the bundle with them -- the complete state a rerun is
+    measured against.
+    """
+    for name in scene.ARTEFACTS:
+        (fake.pypi / name).unlink(missing_ok=True)
+        (fake.github / name).unlink(missing_ok=True)
     scene.draft_and_publish_pypi(fake)
     scene.publish_release(fake)
     before = (scene.holdings(fake.pypi), scene.holdings(fake.github))
@@ -141,3 +153,42 @@ def test_the_upload_step_refuses_a_staged_bundle_for_a_published_release(
     )
     uploads = [call for call in fake.calls("gh") if call[:2] == ["release", "upload"]]
     assert uploads == [], uploads
+
+
+def test_an_interrupted_run_cannot_publish_without_the_original_bundle(
+    fake: FakeRelease,
+) -> None:
+    """A release that cannot carry provenance stays a draft.
+
+    This models a first run that published to PyPI and stopped before
+    attaching its bundle, so the draft holds no provenance at all. The re-run
+    rebuilds different bytes, which PyPI's canonical copies outrank, so this
+    run's bundle describes the rebuild and cannot be attached. Publishing the
+    bytes without a bundle would leave the release unattested, so the check
+    fails and names the bundle the earlier run must supply.
+    """
+    scene.draft_and_publish_pypi(fake)
+    cwd, env = scene.job_directory(fake, "publish-release")
+    for name in scene.PUBLISH_STEPS:
+        scene.run_required("publish-release", name, cwd, env)
+    scene.run_required(
+        "publish-release", "Upload the assets the release lacks", cwd, env
+    )
+    scene.run_required("publish-release", "Re-fetch the PyPI index", cwd, env)
+
+    completed = run_bash(
+        step_script("publish-release", "Check both destinations hold the same bytes"),
+        cwd,
+        fake.env(GITHUB_REF_NAME=scene.TAG, GITHUB_OUTPUT=str(cwd / "output")),
+    )
+
+    assert completed.returncode != 0, (
+        "a release whose provenance this run cannot supply must not publish"
+    )
+    assert scene.BUNDLE in completed.stderr, "the failure must name the missing bundle"
+    assert "attests different bytes" in completed.stderr, (
+        "the failure must say why this run's own bundle cannot be attached"
+    )
+    assert not [call for call in fake.calls("gh") if call[:2] == ["release", "edit"]], (
+        "a failed check must leave the release a draft"
+    )

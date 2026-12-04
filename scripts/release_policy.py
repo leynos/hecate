@@ -378,13 +378,52 @@ class Verification:
     bundle_filenames: tuple[str, ...]
 
 
+def unwitnessed_bundles(
+    bundle_filenames: cabc.Iterable[str],
+    github_digests: cabc.Mapping[str, str | None],
+) -> list[str]:
+    """Describe each bundle the release lacks and this run cannot supply.
+
+    See :func:`attests_shipped_bytes`: when any name's canonical bytes are
+    another run's, this run's bundle describes a different build and attaching
+    it would be a false provenance claim. The release must still carry the
+    provenance of the bytes it ships, so a missing bundle stops publication
+    instead of publishing an unattested release. Recovery is manual: attach the
+    bundle built by the run whose bytes the release ships, then re-run.
+
+    Parameters
+    ----------
+    bundle_filenames : collections.abc.Iterable[str]
+        The bundle filenames found in the attestation directory.
+    github_digests : collections.abc.Mapping[str, str | None]
+        The GitHub Release's digest per asset, ``None`` when GitHub reports
+        none. Only the names matter here.
+
+    Returns
+    -------
+    list[str]
+        One message per missing bundle, sorted; empty when the release holds
+        every bundle name this run would have staged.
+
+    """
+    return [
+        f"{name} is missing from the GitHub Release and this run's bundle "
+        "attests different bytes; attach the bundle from the run that built "
+        "the published bytes, then re-run"
+        for name in unattached_bundles(bundle_filenames, github_digests)
+    ]
+
+
 def verification_problems(facts: Verification) -> list[str]:
     """Describe every artefact or bundle the two destinations disagree on.
 
-    A bundle is required only when it attests the bytes the release ships; see
-    :func:`attests_shipped_bytes`. A run that reconciles any name onto other
-    bytes cannot truthfully attach its own, and this decision must not demand
-    it. The rule is a function of ``facts`` alone.
+    Every bundle name this run attested must appear on the release, whether or
+    not the bundle describes the bytes the release ships. When it does, the
+    bundle is the release's provenance and the ordinary message applies. When
+    the release ships another run's bytes, this run's bundle cannot be
+    attached -- see :func:`attests_shipped_bytes` -- but the release must not
+    be published without provenance either, so the missing bundle is reported
+    as a failure with its recovery. The rule is a function of ``facts`` alone.
 
     Parameters
     ----------
@@ -408,5 +447,8 @@ def verification_problems(facts: Verification) -> list[str]:
     if not attests_shipped_bytes(
         facts.names, facts.pypi_digests, facts.github_digests, facts.local_digests
     ):
-        return problems
+        return [
+            *problems,
+            *unwitnessed_bundles(facts.bundle_filenames, facts.github_digests),
+        ]
     return [*problems, *absent_bundles(facts.bundle_filenames, facts.github_digests)]

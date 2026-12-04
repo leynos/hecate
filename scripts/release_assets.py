@@ -403,7 +403,9 @@ def verify(state: State, bundles: Path) -> list[str]:
     This is the boundary: the staged names, their digests and the bundle
     filenames are read here, once each, and handed to the pure decision
     (:func:`verification_problems`). It writes nothing, so a failed check
-    leaves both directories exactly as it found them.
+    leaves both directories exactly as it found them. The decision also
+    requires the tag's bundle on the release even when this run cannot supply
+    it, so a release is never published without the provenance of its bytes.
 
     Parameters
     ----------

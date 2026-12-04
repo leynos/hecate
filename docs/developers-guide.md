@@ -1475,7 +1475,12 @@ The bundle is named after the tag alone, so a re-run meets the name the release
 already holds. It is attached only when every artefact's canonical bytes are
 the ones this run built; a re-run that rebuilt different bytes withholds it,
 because the attestation would otherwise describe bytes the release does not
-ship. The run's attestation still reaches the repository's attestation store.
+ship. The run's attestation still reaches the repository's attestation store. A
+release is never published without a bundle, though. If the release lacks the
+bundle and this run cannot truthfully supply one, the digest check fails and
+the release stays a draft. Attach the bundle built by the run whose bytes the
+release ships, then re-run; the check then finds the destinations and the
+provenance in agreement and the release publishes.
 
 Every step that reads PyPI or the GitHub Release says what it did.
 `scripts/release_report.sh`, which those steps source, writes one row per PyPI

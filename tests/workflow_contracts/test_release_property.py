@@ -173,11 +173,19 @@ def test_an_interrupted_upload_is_completed_by_the_next_run(
             f"{name} must hold the same bytes on both destinations"
         )
     assert final.problems is not None, "a completed pass reaches verification"
-    assert reported_names(final.problems) == on_pypi & on_github, (
-        "verify must report exactly the names the destinations already disagreed on"
+    # A completed first pass attaches its own bundle; an interrupted one
+    # cannot, and the rerun cannot supply provenance for bytes it did not
+    # build. Either way, verification must report the conflicts plus whatever
+    # provenance the release still lacks, and publication must follow the
+    # report rather than ship a release the check refused.
+    bundle = "run.sigstore.json"
+    held = set() if bundle in final.destinations.github else {bundle}
+    expected = (on_pypi & on_github) | held
+    assert reported_names(final.problems) == expected, (
+        "verify must report the conflicts and any missing provenance"
     )
-    assert final.published is not bool(on_pypi & on_github), (
-        "a rerun must publish only when no pre-existing conflict remains"
+    assert final.published is (not expected), (
+        "a release must publish only when nothing blocks it"
     )
 
 
@@ -210,12 +218,23 @@ def test_the_bundle_reaches_the_release_only_when_it_attests_what_ships(
         ),
     )
 
-    assert final.problems == [], "agreeing destinations must not block publication"
-    assert final.published is True, "a clean verification must let the release publish"
     ships_another_build = bool(differing & published)
     assert ("run.sigstore.json" in final.destinations.github) is not (
         ships_another_build
     ), "the bundle must ride along exactly when it describes every shipped byte"
+    assert final.problems is not None, "a completed pass reaches verification"
+    if ships_another_build:
+        assert reported_names(final.problems) == {"run.sigstore.json"}, (
+            "the check must name the provenance this run cannot supply"
+        )
+        assert final.published is False, (
+            "a release that ships another build's bytes must stay a draft"
+        )
+    else:
+        assert final.problems == [], "agreeing destinations must not block publication"
+        assert final.published is True, (
+            "a clean verification must let the release publish"
+        )
 
 
 @given(
@@ -233,9 +252,17 @@ def test_a_rerun_after_a_complete_release_changes_nothing(
     )
     complete = release_pass(tmp_path, Pass("first", "first build"), initial)
     before = copy_of(complete.destinations)
+    # This build is canonical only for names neither destination held, so the
+    # first pass can attach its bundle exactly when both started empty.
+    conflicts = on_pypi | on_github
+    attested = not conflicts
+    expected = (on_pypi & on_github) | (set() if attested else {"run.sigstore.json"})
     assert complete.problems is not None
-    assert complete.published is not bool(on_pypi & on_github), (
-        "the first pass must publish only when no conflict existed"
+    assert reported_names(complete.problems) == expected, (
+        "the first pass must report its conflicts and any missing provenance"
+    )
+    assert complete.published is (not expected), (
+        "the first pass must publish only when nothing blocks it"
     )
 
     rerun = release_pass(tmp_path, Pass("rerun", "second build"), complete.destinations)
@@ -248,9 +275,9 @@ def test_a_rerun_after_a_complete_release_changes_nothing(
     assert rerun.problems == complete.problems, (
         "a rerun must not change what verification reports"
     )
-    assert reported_names(rerun.problems) == on_pypi & on_github, (
-        "verify must report exactly the pre-existing disagreements"
+    assert reported_names(rerun.problems) == expected, (
+        "verify must report exactly the unresolved conditions"
     )
-    assert rerun.published is not bool(on_pypi & on_github), (
-        "a rerun must publish only when no pre-existing conflict remains"
+    assert rerun.published is (not expected), (
+        "a rerun must publish only when nothing blocks it"
     )

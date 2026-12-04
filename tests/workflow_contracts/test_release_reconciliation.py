@@ -34,10 +34,13 @@ def test_every_name_converges_on_its_canonical_bytes(fake: FakeRelease) -> None:
 
     This run's bundle is withheld: the run rebuilt ``PYPI_ONLY`` and
     ``GITHUB_ONLY``, so its attestation describes bytes the release does not
-    ship. Attaching it would claim provenance for a different build.
+    ship. Attaching it would claim provenance for a different build, and the
+    digest check refuses to publish the release without provenance; this test
+    therefore stops before that check and asserts only what reconciliation
+    staged.
     """
     scene.draft_and_publish_pypi(fake)
-    scene.publish_release(fake)
+    scene.publish_release(fake, scene.ReleaseRun(verify=False))
 
     expected = {
         scene.PYPI_ONLY: b"pypi",
@@ -54,7 +57,7 @@ def test_every_name_converges_on_its_canonical_bytes(fake: FakeRelease) -> None:
 def test_each_destination_is_sent_only_what_it_lacks(fake: FakeRelease) -> None:
     """GitHub is sent the PyPI-only and new names, nothing else."""
     scene.draft_and_publish_pypi(fake)
-    scene.publish_release(fake)
+    scene.publish_release(fake, scene.ReleaseRun(verify=False))
 
     uploads = [call for call in fake.calls("gh") if call[:2] == ["release", "upload"]]
     assert len(uploads) == 1, uploads
@@ -247,7 +250,13 @@ def test_the_re_fetch_polls_past_a_cached_index(fake: FakeRelease) -> None:
     published. The re-fetch therefore keeps asking, for a bounded number of
     attempts, until every name this run staged is listed; otherwise a
     successful release would stay a draft until the cache expired.
+
+    Both destinations start empty, so every name is this run's build and the
+    check this test ends on can pass with the bundle attached.
     """
+    for name in scene.ARTEFACTS:
+        (fake.pypi / name).unlink(missing_ok=True)
+        (fake.github / name).unlink(missing_ok=True)
     scene.draft_and_publish_pypi(fake)
     cwd, env = scene.job_directory(fake, "publish-release")
     for name in scene.PUBLISH_STEPS:

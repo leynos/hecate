@@ -250,11 +250,20 @@ and this run's own bytes for names neither destination holds. On a re-run whose
 rebuild differs, the published names carry an earlier run's bytes. Attaching
 this run's bundle then would put a provenance claim on the release that part of
 its own assets contradicts, so `publish-release` withholds the bundle unless
-*every* name's canonical bytes are the ones this run built and attested.
-Withholding is not a failure: the run's attestation still reaches the
-repository's attestation store, and the check requires a bundle only when one
-can be truthful. A name whose canonical source reports no digest also withholds
-the bundle, because the claim cannot be checked.
+*every* name's canonical bytes are the ones this run built and attested. The
+run's attestation still reaches the repository's attestation store. A name
+whose canonical source reports no digest also withholds the bundle, because the
+claim cannot be checked.
+
+Withholding the bundle never means publishing without one. The release must
+carry the provenance of the bytes it ships, so the digest check requires the
+tag's bundle name to be on the release in every case: when this run can supply
+it, and when only the run that built those bytes could. A run that reconciles
+onto another run's bytes and finds no bundle on the release therefore fails
+before the release becomes visible, and the release stays a draft. Recovery is
+to attach the bundle built by the run whose bytes the release ships, then
+re-run; the release publishes once the check finds both destinations and the
+provenance in agreement.
 
 ### Sdist cardinality on every pull request
 

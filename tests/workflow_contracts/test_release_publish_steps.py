@@ -327,7 +327,7 @@ def test_a_failed_index_lookup_stops_the_upload(
 def test_pypi_downloads_retry_and_are_bounded(fake: FakeRelease) -> None:
     """Every PyPI file download keeps the retry and timeout flags."""
     scene.draft_and_publish_pypi(fake)
-    scene.publish_release(fake)
+    scene.publish_release(fake, scene.ReleaseRun(verify=False))
 
     downloads = [call for call in fake.calls("curl") if "--fail" in call]
     assert downloads, "the PyPI-only name must be fetched from PyPI"

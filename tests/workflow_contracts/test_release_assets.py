@@ -170,8 +170,14 @@ def test_verification_names_each_disagreement_from_digests_alone() -> None:
     ], "a differing name and a missing bundle are both reported"
 
 
-def test_verification_does_not_demand_a_bundle_the_run_did_not_attest() -> None:
-    """A run that shipped other bytes has no truthful bundle to offer."""
+def test_verification_refuses_to_publish_without_a_bundle_this_run_can_offer() -> None:
+    """A run that shipped other bytes cannot publish an unattested release.
+
+    Its own bundle describes the rebuild, so attaching it would be a false
+    provenance claim. The release still needs provenance for the bytes it
+    ships, and only the run that built those bytes can supply it, so the check
+    fails and names that recovery instead of publishing without a bundle.
+    """
     facts = release_policy.Verification(
         names=("a.whl",),
         pypi_digests={"a.whl": "aaa"},
@@ -180,8 +186,24 @@ def test_verification_does_not_demand_a_bundle_the_run_did_not_attest() -> None:
         bundle_filenames=("h.sigstore.json",),
     )
 
-    assert release_policy.verification_problems(facts) == [], (
-        "a bundle that would attest a different build must not be required"
+    missing = (
+        "h.sigstore.json is missing from the GitHub Release and this run's "
+        "bundle attests different bytes; attach the bundle from the run that "
+        "built the published bytes, then re-run"
+    )
+    assert release_policy.verification_problems(facts) == [missing], (
+        "a release must never be published without provenance"
+    )
+
+    witnessed = release_policy.Verification(
+        names=facts.names,
+        pypi_digests=facts.pypi_digests,
+        github_digests={"a.whl": "aaa", "h.sigstore.json": "ddd"},
+        local_digests=facts.local_digests,
+        bundle_filenames=facts.bundle_filenames,
+    )
+    assert release_policy.verification_problems(witnessed) == [], (
+        "the earlier run's bundle satisfies the requirement"
     )
 
 
