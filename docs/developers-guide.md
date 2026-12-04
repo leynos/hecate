@@ -1508,16 +1508,22 @@ or release body appears in a record. The design rationale is in
 
 ### Re-running a release
 
-Re-running the release workflow is safe: use **Re-run all jobs** on the failed
-run, or `gh run rerun <run-id>`, so the new attempt runs against the same tag.
-Pushing that tag again changes no ref and therefore starts no run; only a tag
-pushed at a different commit triggers one. Each filename's canonical bytes are
-taken from PyPI first, then from the GitHub Release, then from this run, and
-each destination is sent only the names it lacks. A complete second run uploads
-nothing, adds no second bundle, and overwrites nothing. If the two destinations
-already disagree on a name, `publish-release` fails and the release stays a
-draft; recovery is manual, by deleting the offending GitHub Release asset
-(PyPI's published files cannot be deleted).
+Re-running the release workflow is safe once every file of the version comes
+from one build: use **Re-run all jobs** on the failed run, or
+`gh run rerun <run-id>`, so the new attempt runs against the same tag. If an
+earlier attempt uploaded some files to PyPI and then failed, upload that run's
+remaining files from its `release-dist` artefact first, and attach its bundle;
+a re-run that uploads its own rebuilt files instead would leave the version
+holding two builds, and the Release would stay a draft. Pushing that tag again
+changes no ref and therefore starts no run; only a tag pushed at a different
+commit triggers one. Each filename's canonical bytes are taken from PyPI first,
+then from the GitHub Release, then from this run, and each destination is sent
+only the names it lacks. A complete second run uploads nothing, adds no second
+bundle, and overwrites nothing. If the two destinations already disagree on a
+name, `publish-release` fails and the release stays a draft; recovery is
+manual, by deleting the offending GitHub Release asset. A PyPI file can be
+deleted by its owner, but PyPI never accepts that filename again, so only the
+Release side can be brought back into agreement.
 
 PyPI serves its Simple index through a CDN cache, so both index reads in
 `publish-release` poll, within a bounded number of attempts, until the listing

@@ -196,9 +196,10 @@ confirmation that the two destinations agree.
 
 A name that already differs between the destinations makes `publish-release`
 fail and the release stays a draft. Recovery is deliberately manual: an
-administrator must delete the offending asset from the GitHub Release (PyPI's
-published files can never be deleted) so that a later run's reconciliation can
-proceed without ambiguity.
+administrator must delete the offending asset from the GitHub Release. PyPI's
+copy cannot be replaced: an owner can delete the file, but PyPI never accepts
+that filename again, so the two destinations can only be brought back into
+agreement on the Release side.
 
 ### The `pypi` environment and Trusted Publishing
 
