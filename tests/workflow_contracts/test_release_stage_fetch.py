@@ -104,6 +104,9 @@ def test_every_download_succeeds_and_is_recorded_as_2xx(tmp_path: pth.Path) -> N
         "release-event job=publish-release step=fetch-pypi outcome=ok "
         "status_class=2xx elapsed_s="
     ) in completed.stderr, "a successful fetch must record ok and the class it saw"
+    assert "correlation=4711/2" in completed.stderr, (
+        "the fetch record must carry the run correlation the step inherits"
+    )
     assert (cwd / "github-upload" / _SDIST).read_bytes() == _bytes(_SDIST), (
         "the download must land in the directory the upload step reads"
     )
