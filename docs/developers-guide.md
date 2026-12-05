@@ -1352,19 +1352,16 @@ operation.
 
 The Makefile contracts are parsed by the pinned `makeutil` executable in
 `tests/test_makeutil_ci_contract.py`. `make test` verifies that the parser is
-available before running the test suite. CI installs the same pinned Makeutil
-revision before each full pytest suite. To bootstrap that parser locally, run:
-
-```shell
-rustup toolchain install nightly-2026-05-28 --profile minimal
-RUSTFLAGS="-Zpolonius=next" cargo +nightly-2026-05-28 install \
-  --git https://github.com/leynos/makeutil \
-  --rev 29fc5a1634ffbaa18a773eed9dff1b2838a45d9c \
-  --locked --force makeutil
-make test
-```
-
-_Code block 5: Bootstrapping the pinned Makefile parser._
+available before running the test suite. CI installs the same released Makeutil
+version, 0.1.2, with the shared `install-makeutil` action and never compiles
+it. To bootstrap that parser locally: Release 0.1.2 publishes raw Linux
+binaries only, `makeutil-x86_64-unknown-linux-musl` and
+`makeutil-aarch64-unknown-linux-musl`, each with a `.sha256` file, and no macOS
+or Windows builds. On Linux, download the binary for your architecture from
+<https://github.com/leynos/makeutil/releases/tag/v0.1.2>, check it against its
+`.sha256` file, save it as `makeutil` on `PATH` and make it executable. On
+macOS or Windows, run the full suite in a Linux environment such as WSL or a
+container. Then run `make test`.
 
 ### Markdown formatting and lint
 
