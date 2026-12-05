@@ -1184,6 +1184,18 @@ dev environment offline from uv's global cache and goes online once only when
 uv proves a file is missing. No separate install step is needed before any
 other target: every gate that needs the environment depends on `build` itself.
 
+`--locked` is deliberate. Without it `uv` re-resolves when `pyproject.toml` and
+`uv.lock` disagree and installs whatever it resolves, which is how a committed
+change can install a Ruff nobody reviewed. With it, that case exits non-zero
+and names `uv lock`; regenerating the lock is then an explicit commit whose
+diff can be read. `tests/ruff_policy_contract/test_provenance.py` holds both
+halves of that contract: the build goal must route through the gate that
+passes the flag, and the version the lock pins must be the version the
+virtualenv imports. The `--locked` check in
+`tests/ruff_policy_contract/test_locked_build.py` runs its throwaway project
+under an isolated `UV_PROJECT_ENVIRONMENT`, so the demonstration never touches
+the repository's own environment.
+
 ### Iterating
 
 The recommended loop is:

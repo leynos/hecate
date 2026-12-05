@@ -78,6 +78,18 @@ def makefile_text() -> str:
     return (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
 
 
+def uv_gate_text() -> str:
+    """Return the source of the ``uv_gate`` helper the build goal runs.
+
+    Returns
+    -------
+    str
+        ``scripts/uv_gate.py``'s text, from which the lockfile switch is read.
+
+    """
+    return (REPO_ROOT / "scripts" / "uv_gate.py").read_text(encoding="utf-8")
+
+
 def goal_body(goal: str) -> str:
     """Return a Makefile goal's recipe with continuations joined.
 
