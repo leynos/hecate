@@ -15,7 +15,7 @@ The third configuration is the control. Without it, the inert case would also
 pass in a repository that had never enabled the switch, and the test would
 report a policy it does not have. All three copy the real configuration and
 differ in exactly one line, so a change to the repository's policy moves them
-together rather than leaving a hand-written fixture behind.
+together rather than leaving a handwritten fixture behind.
 """
 
 from __future__ import annotations

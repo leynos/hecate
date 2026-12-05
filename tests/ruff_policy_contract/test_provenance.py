@@ -73,8 +73,12 @@ class TestLockedBinary:
     def test_the_build_goal_routes_through_the_locked_gate(self) -> None:
         """A build recipe that bypasses the gate may re-resolve the lock."""
         recipe = recipe_text(makefile_text(), "build").split()
-        assert "$(UV_GATE)" in recipe and "prepare" in recipe, (
-            "the build target must run the uv gate's `prepare`, which passes "
+        assert "$(UV_GATE)" in recipe, (
+            "the build target must run the uv gate rather than `uv sync` "
+            f"directly; the recipe is: {' '.join(recipe)}"
+        )
+        assert "prepare" in recipe, (
+            "the build target must run the gate's `prepare`, which passes "
             "`--locked` to `uv sync`, so a lockfile that no longer matches the "
             "resolution fails instead of silently installing a different "
             f"Ruff; the recipe is: {' '.join(recipe)}"

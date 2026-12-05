@@ -14,6 +14,9 @@ being vacuous.
 
 The files it reads are the ones the gate checks, obtained from Ruff itself, so
 a directory added to the lint targets is covered without editing a list here.
+Vendored sources are the one exception: ``scripts/uv_gate.py`` is copied byte
+for byte from shared-actions, so its comments are upstream's to spell rather
+than this project's to rewrite.
 """
 
 from __future__ import annotations
@@ -50,6 +53,13 @@ pytestmark = pytest.mark.skipif(
 #: named here against every module a bare ``ruff check`` reports, and fails on
 #: any module this list leaves outside the scan.
 LINT_TARGETS = ("hecate", "tests", "scripts")
+
+#: Vendored sources the project does not own. ``scripts/uv_gate.py`` is the
+#: shared-actions helper copied byte for byte, so a local edit to its comments
+#: would be reverted by the next copy and the contract would fail again. The
+#: exclusion is deliberately one exact path: a project-owned module beside it
+#: stays covered.
+VENDORED = frozenset({"scripts/uv_gate.py"})
 
 
 def read_module(path: str) -> str:
@@ -123,15 +133,18 @@ def ruff_show_files(*targets: str) -> tuple[str, ...]:
 
 
 def checked_modules() -> tuple[str, ...]:
-    """Return the Python files the lint gate checks, as relative paths.
+    """Return the project-owned Python files the lint gate checks.
 
     Returns
     -------
     tuple[str, ...]
-        The checked modules, relative to the repository root, in Ruff's order.
+        The checked modules the project owns, relative to the repository root,
+        in Ruff's order. Vendored sources are omitted; see :data:`VENDORED`.
 
     """
-    return ruff_show_files(*LINT_TARGETS)
+    return tuple(
+        path for path in ruff_show_files(*LINT_TARGETS) if path not in VENDORED
+    )
 
 
 def _scan_result(
@@ -184,7 +197,7 @@ class TestRepositorySuppressions:
     def test_the_scan_covers_every_file_the_gate_checks(self) -> None:
         """A directory added to the gate must not slip past the convention.
 
-        ``LINT_TARGETS`` is a hand-written list beside a Makefile that owns
+        ``LINT_TARGETS`` is a handwritten list beside a Makefile that owns
         the real one, so the two can drift: a new directory added to
         ``PYTHON_TARGETS`` would be linted by Ruff and never read here, and
         this suite would still pass. Ruff's own file list is what the gate
@@ -194,11 +207,15 @@ class TestRepositorySuppressions:
         stub can carry a suppression comment as readily as a module. The
         ``pyproject.toml`` that a bare ``ruff check`` also lists is excluded:
         it carries no comments at all, and the gate never passes it as a
-        target.
+        target. Vendored sources are excluded for the reason :data:`VENDORED`
+        records; without that subtraction this case would demand the scan read
+        a file the convention deliberately does not own.
         """
         scanned = set(checked_modules())
         unreachable = {
-            path for path in ruff_show_files() if Path(path).suffix in {".py", ".pyi"}
+            path
+            for path in ruff_show_files()
+            if Path(path).suffix in {".py", ".pyi"} and path not in VENDORED
         } - scanned
         assert not unreachable, (
             "Ruff checks these modules but the suppression contract never "

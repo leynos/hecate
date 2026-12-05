@@ -966,7 +966,7 @@ changed how it parses trailing comments, only a re-run of this probe would.
 - Dependabot #129 (closed), head `7366a95844766d37df14b5a74fa0d204692f80de`.
 - Dependabot #176 (open), head `b8bb4bdc8a89ac6d8033eb1875b3825f718aadef`,
   failing job `42041912849`.
-- `docs/adr-002-four-tier-python-linting.md` defines the lint tiers this
+- `docs/adrs/adr-0002-four-tier-python-linting.md` defines the lint tiers this
   change must not collapse.
 - `docs/developers-guide.md` "Python gates", "Linting", and "Spelling and new
   documents" sections document the gate behaviour this plan updates.
@@ -1345,7 +1345,7 @@ defects, and each is now closed rather than argued away.
 - *Unit architecture* — running and reading are now separate.
   `run_ruff` remains the only function that writes a fixture and starts a
   process; `reported` is a pure parse of the JSON that comes back.
-  `test_ruff_run.py` holds it to hand-written reports, including an empty one,
+  `test_ruff_run.py` holds it to handwritten reports, including an empty one,
   two diagnostics on a shared row, a null location that must raise rather than
   read as line 1, and a monkeypatched working directory proving it touches no
   path. `diagnostics_with_lines` is now `reported(run_ruff(...).stdout)`, so
@@ -1379,8 +1379,8 @@ defects, and each is now closed rather than argued away.
 - *Developer documentation* — `docs/developers-guide.md` gained "Suppressing a
   Ruff diagnostic", covering the syntax, the rationale, casing, comma-separated
   code lists, the breadth rule for security codes and the shared-line shape.
-  `docs/adr-002-four-tier-python-linting.md` gained an addendum recording the
-  preview-selection and suppression policies as decisions, which is where a
+  `docs/adrs/adr-0002-four-tier-python-linting.md` gained an addendum recording
+  the preview-selection and suppression policies as decisions, which is where a
   reader of the ADR would look for them.
 
 Two further review points were documentation corrections and are applied: the
@@ -1423,7 +1423,7 @@ flag and nothing else, which is what the old assertion was reaching for.
 `diagnostics_with_lines` wrappers to go. They were a second way to reach
 `run_ruff` and `reported`, and the two behavioural modules now compose those
 two explicitly. `reported` stays the read-only half, and `test_ruff_run.py`
-still holds it to hand-written reports with no filesystem contact.
+still holds it to handwritten reports with no filesystem contact.
 
 *Testing (Overall)* asked for `_scan_result()` to be drivable from fixtures. It
 already was the repository's scan-and-filter, but it hard-coded the gate's path
@@ -1506,7 +1506,7 @@ without the repository being edited to carry one; both now take their source as
 a parameter, with `_read` and `inventory_text` as the only file boundaries.
 `inventory_header` had the same shape and the same fix. The Property / Proof
 row then asked for confidence the new walk did not have: `directories_between`
-was covered by three hand-written shapes and no relation.
+was covered by three handwritten shapes and no relation.
 `TestDirectoryDiscoveryProperties` now states the contract over generated path
 trees — the result is exactly the distinct ancestors strictly below the root,
 sorted — and was mutation-tested twice against `discovery.py`, once to make it
@@ -1665,3 +1665,47 @@ The final gate set on `e638d2a` is green: `check-fmt`, `markdownlint`, `nixie`,
 `duplication gate passed (nose 0.20.0); 5 allowed by reasoned exceptions`,
 interrogate `RESULT: PASSED (minimum: 100.0%, actual: 100.0%)`) and `make test`
 at 755 passed.
+
+Revision 19: the third formal review and a third rebase, which together moved
+the build contract again. Main advanced from `bba86f8` to `f96bde6` — sixteen
+commits, including #204, which replaced the `.venv`/`uv sync` build recipe with
+`scripts/uv_gate.py prepare`. The branch's own `--locked` edit no longer had a
+recipe to edit, so it was migrated rather than replayed: the provenance
+contract now asserts the chain instead of one command. The build goal must name
+`$(UV_GATE)` and run its `prepare`, and `scripts/uv_gate.py` must pass
+`--locked` to both of its sync invocations. The behaviour fixture drives the
+repository's recipe with a `UV_GATE` override pointing at this checkout's
+helper, and the guide's `--locked` paragraph now describes the gate's offline
+first attempt rather than a flag the goal spells itself. The protection is
+unchanged; only the layer that spells the flag moved.
+
+The formal review on `a984662` posted one inline finding and three Developer
+Documentation points, and all four were valid. Both ADR references now name
+`docs/adrs/adr-0002-four-tier-python-linting.md`, the path the ADR rename
+established. The testing strategy table gained a Ruff policy contract row and
+its count now says six layers; a new "Ruff policy contract layer" subsection
+names each module's responsibility and states that `convention.py` judges
+without file I/O while the repository scan and the literal fixtures share the
+`suppressions.py` reader. The build paragraph records that the throwaway
+`--locked` probe runs under an isolated `UV_PROJECT_ENVIRONMENT`.
+
+The rebased tree then found two things main could not see. The suppression
+contract caught sixteen `# noqa` comments in project-owned files main added
+under `scripts/` and `tests/workflow_contracts/`; all were migrated to named
+codes with a rationale. The vendored `scripts/uv_gate.py` is the exception: it
+is copied byte for byte from shared-actions, so editing its comments would be
+undone by the next copy. `test_suppressions.py` now names that one exact path in
+`VENDORED` and excludes it from both the scan and the drift comparison, and
+the guide records the exclusion. The spelling gate's new preference for
+`handwritten` over the hyphenated form applied in eight places, three of them
+in this plan.
+
+Gate evidence on the final tree: `check-fmt`, `markdownlint`, `nixie`,
+`spelling`, `typecheck` and `make lint` are green. The default 24-worker
+`make test` runs under a host load average above 80 failed three to five
+timing-sensitive cases — Hypothesis 200 ms deadlines, a too-slow generation
+health check, and a 30 s pytest timeout — with different cases each time. Both
+suspect modules pass when run alone, and the full suite passes at 910 tests with
+`PYTEST_XDIST_WORKERS=4`, so the failures were parallel-load thrash in the
+default run rather than a property the branch changed. No deadline, timeout or
+health check was relaxed.

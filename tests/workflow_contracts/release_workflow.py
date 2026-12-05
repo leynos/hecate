@@ -18,7 +18,7 @@ import os
 import pathlib as pth
 import shutil
 import stat
-import subprocess  # noqa: S404 - the helper executes checked-in workflow code.
+import subprocess  # ruff: ignore[S404]  # the helper executes checked-in workflow code.
 import sys
 import typing as typ
 
@@ -81,7 +81,7 @@ def run_bash(
     environment: dict[str, str] = dict(os.environ)
     environment.pop("BASH_ENV", None)
     environment.update(env or {})
-    return subprocess.run(  # noqa: S603 - the fixed Bash executable runs the repository's checked-in workflow code.
+    return subprocess.run(  # ruff: ignore[S603]  # the fixed Bash executable runs the repository's checked-in workflow code.
         [typ.cast("str", bash), "-c", script],
         capture_output=True,
         check=False,

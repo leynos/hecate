@@ -728,17 +728,18 @@ fold rather than against expected values.
 
 ## Testing strategy
 
-The suite has five layers. Each exists because a different class of mistake is
+The suite has six layers. Each exists because a different class of mistake is
 invisible to the others, and the layers are ordered here from the most local
 evidence to the most end-to-end:
 
-| Layer               | Location                                                       | Runs in `make test` | Runs in CI        |
-| ------------------- | -------------------------------------------------------------- | ------------------- | ----------------- |
-| Unit examples       | `tests/test_*.py`                                              | yes                 | yes, via coverage |
-| Behavioural (BDD)   | `tests/features/`, `tests/steps/`                              | yes                 | yes, via coverage |
-| Property-based      | `tests/test_properties.py`, `tests/test_origin_*.py`           | yes                 | yes, via coverage |
-| Workflow contracts  | `tests/test_workflow_contract.py`, `tests/workflow_contracts/` | yes                 | yes, via coverage |
-| CrossHair contracts | `hecate/policy.py`, `hecate/diagnostics.py`                    | **no**              | **no**            |
+| Layer                 | Location                                                       | Runs in `make test` | Runs in CI        |
+| --------------------- | -------------------------------------------------------------- | ------------------- | ----------------- |
+| Unit examples         | `tests/test_*.py`                                              | yes                 | yes, via coverage |
+| Behavioural (BDD)     | `tests/features/`, `tests/steps/`                              | yes                 | yes, via coverage |
+| Property-based        | `tests/test_properties.py`, `tests/test_origin_*.py`           | yes                 | yes, via coverage |
+| Workflow contracts    | `tests/test_workflow_contract.py`, `tests/workflow_contracts/` | yes                 | yes, via coverage |
+| Ruff policy contracts | `tests/ruff_policy_contract/`                                  | yes                 | yes, via coverage |
+| CrossHair contracts   | `hecate/policy.py`, `hecate/diagnostics.py`                    | **no**              | **no**            |
 
 _Table 3: Test layers and where each one runs._
 
@@ -1189,9 +1190,9 @@ other target: every gate that needs the environment depends on `build` itself.
 change can install a Ruff nobody reviewed. With it, that case exits non-zero
 and names `uv lock`; regenerating the lock is then an explicit commit whose
 diff can be read. `tests/ruff_policy_contract/test_provenance.py` holds both
-halves of that contract: the build goal must route through the gate that
-passes the flag, and the version the lock pins must be the version the
-virtualenv imports. The `--locked` check in
+halves of that contract: the build goal must route through the gate that passes
+the flag, and the version the lock pins must be the version the virtualenv
+imports. The `--locked` check in
 `tests/ruff_policy_contract/test_locked_build.py` runs its throwaway project
 under an isolated `UV_PROJECT_ENVIRONMENT`, so the demonstration never touches
 the repository's own environment.
@@ -1461,10 +1462,40 @@ slow_call()  # ruff: ignore[S603]  # Vector is a literal.  # pragma: no cover
 
 _Code block 8: A policy comment sharing its line with a coverage pragma._
 
-The convention lives in `tests/ruff_policy_contract/`, which reads every module
-the lint gate checks, so `make test` fails on a suppression that breaks it.
+The convention lives in `tests/ruff_policy_contract/`, which reads every
+project-owned module the lint gate checks, so `make test` fails on a
+suppression that breaks it. `scripts/uv_gate.py` is excluded because it is
+copied byte for byte from shared-actions, so its comments belong upstream.
 `test_reading_suppressions.py` holds the named cases and
 `test_suppression_properties.py` states the same rules over generated comments.
+
+### Ruff policy contract layer
+
+`tests/ruff_policy_contract/` is a package rather than one module because its
+contract does three jobs that must not share an implementation: read, judge,
+and scan. `reading.py` is the filesystem and process boundary. It reads the
+configuration, runs the pinned binary for its version and resolved settings,
+and hands text to everything else. `inventory.py` reads the committed
+`enabled_rules.txt` and the resolution Ruff reports now, so the two directions
+of the inventory contract use different readers. `provenance.py` reads
+`uv.lock` and the recipe `make build` runs, pinning the binary the inventory
+describes. `discovery.py` answers which files the gate checks and whether a
+nearer Ruff configuration re-roots any of them. `suppressions.py` tokenizes
+Python source and returns the suppression records it finds, so a `#` inside a
+string literal is never read as policy. `convention.py` judges those records
+and performs no file I/O. `reporting.py` applies that judgement to literal
+text, and `ruff_run.py` runs the pinned binary over a literal fixture module
+and reads its report.
+
+The suppression judgement is pure for a reason. The repository scan in
+`test_suppressions.py` reads the tree, while the named cases and property tests
+feed literal text through the same `suppressions.py` reader and the same
+`convention.violations` judgement. A fixture that agreed with a copy of the
+policy would prove only that the copy works, so there is no copy for it to
+agree with. The scan covers every project-owned module the gate checks; the
+vendored `scripts/uv_gate.py` is the one exclusion, because it is copied byte
+for byte from shared-actions and a local edit would be reverted by the next
+copy.
 
 ### Markdown formatting and lint
 

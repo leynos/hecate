@@ -18,7 +18,7 @@ Running and reading are separate functions for a reason. ``run_ruff`` is the
 one function that writes a file and starts a process; :func:`reported` is a
 pure parse of the JSON that comes back. A caller that wants to show what Ruff
 reported for a recorded run can call the reader alone, and the unit tests here
-hold it to a hand-written report without touching the filesystem.
+hold it to a handwritten report without touching the filesystem.
 """
 
 from __future__ import annotations

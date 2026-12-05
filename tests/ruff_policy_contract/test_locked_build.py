@@ -1,10 +1,10 @@
 """Behaviour: ``--locked`` refuses a stale lockfile and never rewrites it.
 
-``test_provenance`` reads the Makefile and asserts that the ``build`` recipe
-carries ``--locked``. That is a claim about the text of a command, and this
-branch is the one that added the flag, so the claim deserves the behaviour
-behind it: a matching lockfile must sync, a stale one must fail, and neither
-must leave a rewritten lockfile behind.
+``test_provenance`` reads the Makefile and checks that the build goal routes
+through the gate that passes ``--locked``. That is a claim about the text of a
+command, and this branch is the one that made the lockfile pin a contract, so
+the claim deserves the behaviour behind it: a matching lockfile must sync, a
+stale one must fail, and neither must leave a rewritten lockfile behind.
 
 The probe builds a throwaway project in a temporary directory rather than
 touching this one. ``uv`` is asked for a resolution with no dependencies and
@@ -252,11 +252,11 @@ class TestTheBuildTarget:
             The finished run, with its streams decoded.
 
         """
-        # The recipe defaults the variable to `command -v uv` already; naming
-        # the resolved path keeps the probe on the same binary this module
-        # measured, rather than on whatever a caller's environment shadows it
-        # with. `env` drops the variables that would redirect the sync out of
-        # the throwaway project, which make would otherwise pass through.
+        # The recipe names `scripts/uv_gate.py` relative to the directory make
+        # runs in, and the throwaway project has no scripts directory, so the
+        # override points at this repository's copy. `env` drops the variables
+        # that would redirect the sync out of the throwaway project, which make
+        # would otherwise pass through.
         argv = [
             "make",
             "-C",
@@ -264,7 +264,7 @@ class TestTheBuildTarget:
             "-f",
             str(MAKEFILE),
             *goals,
-            f"UV={_uv()}",
+            f"UV_GATE=python3 {REPO_ROOT / 'scripts' / 'uv_gate.py'}",
         ]
         return subprocess.run(  # ruff: ignore[S603]  # Literal argv, no shell.
             argv,
@@ -370,14 +370,11 @@ class TestEnvironmentIsolation:
 def test_the_probe_uses_the_uv_on_path() -> None:
     """The probe runs the uv a caller would get, and records which one.
 
-    The version line is the whole assertion. ``TestTheBuildTarget`` passes
-    ``UV={_uv()}`` to every recipe it runs, so those cases compile with exactly
-    the binary :func:`_uv` resolved, rather than with the recipe's own
-    ``command -v`` default, which a caller's environment can shadow through the
-    ``UV`` override at the top of the Makefile. That agreement is imposed by
-    the override rather than observable, so what this case adds is the other
-    half: the binary was present and answered, which is what a reader needs
-    when every probe above has silently skipped.
+    The version line is the whole assertion. ``scripts/uv_gate.py`` locates uv
+    from the cleaned ``PATH`` rather than from a Makefile variable, so the
+    probes above depend on a uv this environment can find. What this case
+    adds is that the binary was present and answered, which is what a reader
+    needs when every probe above has silently skipped.
     """
     completed = subprocess.run(  # ruff: ignore[S603]  # Literal argv, no shell.
         [_uv(), "--version"],

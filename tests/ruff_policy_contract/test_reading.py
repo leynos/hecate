@@ -276,7 +276,7 @@ class TestDirectoryDiscoveryProperties:
     Those cases spell three shapes out. The walk's contract is a relation, not
     a shape: for *any* set of files under a root, the result must be exactly the
     distinct ancestors strictly below the root. Generated trees reach depths,
-    shared ancestors, duplicates and orderings that three hand-written cases
+    shared ancestors, duplicates and orderings that three handwritten cases
     would have to enumerate, and the relation is cheap to state.
     """
 

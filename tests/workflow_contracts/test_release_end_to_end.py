@@ -31,7 +31,7 @@ import dataclasses as dc
 import os
 import pathlib as pth
 import shutil
-import subprocess  # noqa: S404 - the test runs the build the workflow runs.
+import subprocess  # ruff: ignore[S404]  # the test runs the build the workflow runs.
 import sys
 import tarfile
 import tomllib
@@ -146,7 +146,7 @@ def _uv_build(
     """
     uv = shutil.which("uv")
     assert uv is not None, "the test suite runs under uv, so the build must find it"
-    completed = subprocess.run(  # noqa: S603 - the resolved build command runs in the repository root.
+    completed = subprocess.run(  # ruff: ignore[S603]  # the resolved build command runs in the repository root.
         [uv, "build", "--out-dir", str(destination)],
         capture_output=True,
         check=False,

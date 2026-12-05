@@ -6,7 +6,7 @@ parse from the run: a parse that mishandled a real report would only show up as
 a fixture that "suppressed" a code Ruff had in fact reported, or the reverse.
 
 :func:`reported` is that parse, lifted out as a function of a string. These
-cases hold it to hand-written reports, which is the only way to say what it
+cases hold it to handwritten reports, which is the only way to say what it
 does with a shape a live run would have to be engineered to produce — an empty
 report, several diagnostics, a diagnostic whose location is null.
 

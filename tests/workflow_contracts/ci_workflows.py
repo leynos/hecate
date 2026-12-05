@@ -168,7 +168,7 @@ def steps(workflow_name: str, job_name: str) -> list[dict[str, object]]:
     where = f"{workflow_name}:{job_name}"
     if not isinstance(declared, list):
         message = f"{where} must declare steps as a list"
-        raise AssertionError(message)  # noqa: TRY004 - a malformed workflow is a contract failure.
+        raise AssertionError(message)  # ruff: ignore[TRY004]  # a malformed workflow is a contract failure.
     return [
         _mapping(step, f"{where} step {index} must be a mapping")
         for index, step in enumerate(typ.cast("list[object]", declared))
