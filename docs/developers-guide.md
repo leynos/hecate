@@ -1282,13 +1282,14 @@ _Table 5: Commit gates, local commands, and whether CI runs them._
 
 - **`make check-fmt`** verifies Python formatting with `ruff format --check`
   and Markdown formatting with `mdtablefix --check`.
-- **`make lint`** runs `make lint-python`, `make skylos`, the duplication gate
-  and `interrogate`. `lint-python` runs `ruff check` and then Pylint 4.0.9 on
-  managed PyPy 3.12. `skylos` runs the installed `df12-skylos` command under
-  Python 3.14 against the roots in `[tool.df12_skylos]` (`hecate`), excluding
-  `tests`, in strict dead-code gate mode with uploads and provenance disabled.
-  CI runs the same `make lint` target, so an unexplained Skylos finding blocks
-  both local commits and pull requests.
+- **`make lint`** runs `make lint-python`, `make skylos`, the duplication gate,
+  `interrogate`, `yamllint` and `actionlint`. `lint-python` runs `ruff check`
+  and then Pylint 4.0.9 on managed PyPy 3.12. `skylos` runs the installed
+  `df12-skylos` command under Python 3.14 against the roots in
+  `[tool.df12_skylos]` (`hecate`), excluding `tests`, in strict dead-code gate
+  mode with uploads and provenance disabled. CI runs the same `make lint`
+  target, so an unexplained Skylos finding blocks both local commits and pull
+  requests.
 - **`make typecheck`** runs `ty check hecate tests`, and that is the
   typechecking gate. `pyright` is installed in the `dev` group but is **not**
   the gate and is not run by any target or workflow.
@@ -1479,13 +1480,16 @@ and hands text to everything else. `inventory.py` reads the committed
 `enabled_rules.txt` and the resolution Ruff reports now, so the two directions
 of the inventory contract use different readers. `provenance.py` reads
 `uv.lock` and the recipe `make build` runs, pinning the binary the inventory
-describes. `discovery.py` answers which files the gate checks and whether a
-nearer Ruff configuration re-roots any of them. `suppressions.py` tokenizes
-Python source and returns the suppression records it finds, so a `#` inside a
-string literal is never read as policy. `convention.py` judges those records
-and performs no file I/O. `reporting.py` applies that judgement to literal
-text, and `ruff_run.py` runs the pinned binary over a literal fixture module
-and reads its report.
+describes. `discovery.py` lists every tracked Python file for the
+nested-configuration check and reports the directories that hold a nearer Ruff
+configuration. The suppression scan takes its file list from Ruff's own
+`--show-files` output for the lint targets instead, so a module excluded from
+the lint targets can appear in one set and not the other. `suppressions.py`
+tokenizes Python source and returns the suppression records it finds, so a `#`
+inside a string literal is never read as policy. `convention.py` judges those
+records and performs no file I/O. `reporting.py` applies that judgement to
+literal text, and `ruff_run.py` runs the pinned binary over a literal fixture
+module and reads its report.
 
 The suppression judgement is pure for a reason. The repository scan in
 `test_suppressions.py` reads the tree, while the named cases and property tests

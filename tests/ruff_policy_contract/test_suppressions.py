@@ -86,8 +86,8 @@ def ruff_show_files(*targets: str) -> tuple[str, ...]:
     Ruff is asked for the files rather than a directory being walked: an
     excluded module is not linted, so a suppression in it is not policy the
     gate enforces and not something this contract should fail on. Paths are
-    returned relative to :data:`REPO_ROOT` so callers can compare them against
-    the paths they hand back to :func:`scan`.
+    returned relative to :data:`REPO_ROOT` and spelled with POSIX separators,
+    so a caller's comparison with :data:`VENDORED` matches on every platform.
 
     Parameters
     ----------
@@ -125,7 +125,7 @@ def ruff_show_files(*targets: str) -> tuple[str, ...]:
     paths: list[str] = []
     for line in completed.stdout.splitlines():
         try:
-            paths.append(str(Path(line).relative_to(REPO_ROOT)))
+            paths.append(Path(line).relative_to(REPO_ROOT).as_posix())
         except ValueError as error:
             message = f"Ruff listed a path outside {REPO_ROOT}: {line}"
             raise RuffPolicyError(message) from error

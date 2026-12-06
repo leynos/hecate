@@ -1709,3 +1709,35 @@ suspect modules pass when run alone, and the full suite passes at 910 tests with
 `PYTEST_XDIST_WORKERS=4`, so the failures were parallel-load thrash in the
 default run rather than a property the branch changed. No deadline, timeout or
 health check was relaxed.
+
+Revision 20: the third formal review on `7302f1f` posted one Major, six Minor
+and a Developer Documentation pre-merge check; all seven inline findings and
+both documentation points were valid.
+
+The Major is the partial-checkout contract. `TestTheBuildTarget` drives the
+repository's Makefile and the vendored helper, but nothing skipped those cases
+when a mutation sandbox carried neither file, so `make` failed with a
+missing-script error instead of the suite skipping. `BUILD_PROBE_FILES` names
+the Makefile and `scripts/uv_gate.py`, and `requires_build_probe_files` skips
+the class and the one isolation case that calls `_make`. The direct `uv` probes
+read neither file and stay active.
+
+Two Minor findings hardened the probe itself. The `UV_GATE` override quotes the
+script path, because the recipe expands the variable in a shell and a checkout
+under a directory with a space would split it. `_uv_env` now drops `UV_PROJECT`
+and `UV_WORKING_DIR` as well as `UV_PROJECT_ENVIRONMENT`, since each can point
+uv at a project other than the throwaway one.
+
+The suppression scan converted Ruff's paths with `str()`, which is
+backslash-separated on Windows and would not match the POSIX spelling in
+`VENDORED`; it now uses `Path.as_posix()`. The ADR header's last-updated date
+follows the 23 November renumbering it records. The guide's `make lint` entry
+now names `yamllint` and `actionlint`.
+
+The documentation check was right that two descriptions conflated the two file
+sets. `discovery.checked_python_files` lists every tracked `.py`/`.pyi` file
+through Git for the nested-configuration check; the suppression scan asks Ruff
+for `--show-files` over the lint targets. The module docstring, the
+`checked_python_files` summary and the guide's "Ruff policy contract layer" now
+say that, and note that the two sets can differ when a module is excluded from
+the lint targets.

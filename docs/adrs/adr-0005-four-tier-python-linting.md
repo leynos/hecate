@@ -9,7 +9,7 @@ PyPy-backed Pylint and Skylos dead-code detection.
 
 ## Date
 
-2026-08-24, last updated 2026-11-06.
+2026-08-24, last updated 2026-11-23.
 
 ## Context and problem statement
 

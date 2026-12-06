@@ -1,22 +1,17 @@
 """Behaviour: ``--locked`` refuses a stale lockfile and never rewrites it.
 
-``test_provenance`` reads the Makefile and checks that the build goal routes
-through the gate that passes ``--locked``. That is a claim about the text of a
-command, and this branch is the one that made the lockfile pin a contract, so
-the claim deserves the behaviour behind it: a matching lockfile must sync, a
-stale one must fail, and neither must leave a rewritten lockfile behind.
+``test_provenance`` checks that the build goal routes through the gate that
+passes ``--locked``. A text claim deserves the behaviour behind it: a matching
+lockfile must sync, a stale one must fail, and neither may rewrite the lock.
 
-The probe builds a throwaway project in a temporary directory rather than
-touching this one. ``uv`` is asked for a resolution with no dependencies and
-``--offline``, so the test needs no network and cannot perturb the repository's
-own lock. What it exercises is uv's handling of the flag, not this project's
-dependency graph, which is the part the contract is about.
+The probe builds a throwaway project in a temporary directory. ``uv`` resolves
+an empty dependency list ``--offline``, so the probe needs no network and
+cannot perturb this repository's lock; what it exercises is uv's handling of
+the flag, not this project's dependency graph.
 
-Two levels are measured, because a transcription is not the thing transcribed.
-The ``uv sync`` cases state what the flag does; ``TestTheBuildTarget`` runs the
-repository's own ``build`` recipe against the same throwaway project, so the
-gates that would follow a future edit to that recipe are not left reading its
-text.
+Two levels are measured. The ``uv sync`` cases state what the flag does;
+``TestTheBuildTarget`` runs the repository's own ``build`` recipe against the
+same project, so a future edit to that recipe is exercised rather than read.
 """
 
 from __future__ import annotations
@@ -28,11 +23,19 @@ from pathlib import Path
 
 import pytest
 
-from .reading import REPO_ROOT, RuffPolicyError
+from .reading import REPO_ROOT, RuffPolicyError, repository_files_present
 
 #: The recipe ``TestTheBuildTarget`` drives. It is read, not rewritten: the
 #: throwaway project supplies only the ``pyproject.toml`` and lockfile.
 MAKEFILE = REPO_ROOT / "Makefile"
+
+#: Files the build probes read. A mutation sandbox need not carry them, so
+#: those cases skip; the direct ``uv`` probes read neither and stay active.
+BUILD_PROBE_FILES = (MAKEFILE, REPO_ROOT / "scripts" / "uv_gate.py")
+requires_build_probe_files = pytest.mark.skipif(
+    not repository_files_present(*BUILD_PROBE_FILES),
+    reason="the Makefile or scripts/uv_gate.py is absent from this working copy",
+)
 
 #: A project with nothing to resolve. ``--offline`` and an empty dependency
 #: list keep the probe to one package, so it completes without a network and
@@ -75,24 +78,21 @@ def _uv() -> str:
 def _uv_env() -> dict[str, str]:
     """Return the environment to run uv in, isolated from the caller's.
 
-    ``UV_PROJECT_ENVIRONMENT`` names the environment ``uv sync`` targets, and
-    ``uv sync`` removes packages the project does not declare. Inheriting a
-    caller's value would point the probe at a real virtualenv and uninstall
-    what is in it, so the variable is dropped. Everything else is passed
-    through: the probes still need ``PATH`` to find ``uv``, and ``UV_CACHE_DIR``
-    and friends should keep behaving as the caller configured them.
+    ``UV_PROJECT_ENVIRONMENT`` names the environment ``uv sync`` targets and
+    ``uv sync`` removes what the project does not declare; ``UV_PROJECT`` names
+    the project; ``UV_WORKING_DIR`` moves the project root. Inheriting any of
+    them would redirect the probe, and the first would uninstall packages from
+    a real virtualenv. All three are dropped; everything else passes through,
+    because the probes still need ``PATH`` to find uv.
 
     Returns
     -------
     dict[str, str]
-        The caller's environment without ``UV_PROJECT_ENVIRONMENT``.
+        The caller's environment without the three redirecting variables.
 
     """
-    return {
-        key: value
-        for key, value in os.environ.items()
-        if key != "UV_PROJECT_ENVIRONMENT"
-    }
+    redirected = ("UV_PROJECT_ENVIRONMENT", "UV_PROJECT", "UV_WORKING_DIR")
+    return {key: value for key, value in os.environ.items() if key not in redirected}
 
 
 def _uv_run(project: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -223,6 +223,7 @@ class TestLockedSync:
         )
 
 
+@requires_build_probe_files
 class TestTheBuildTarget:
     """The repository's own ``build`` recipe, driven over the throwaway project.
 
@@ -252,11 +253,11 @@ class TestTheBuildTarget:
             The finished run, with its streams decoded.
 
         """
-        # The recipe names `scripts/uv_gate.py` relative to the directory make
-        # runs in, and the throwaway project has no scripts directory, so the
-        # override points at this repository's copy. `env` drops the variables
-        # that would redirect the sync out of the throwaway project, which make
-        # would otherwise pass through.
+        # The recipe names `scripts/uv_gate.py` relative to make's working
+        # directory, so point it at this checkout. Quoting keeps a checkout
+        # path with a space intact through the recipe's shell expansion; `env`
+        # drops the variables that would redirect the sync elsewhere.
+        gate = REPO_ROOT / "scripts" / "uv_gate.py"
         argv = [
             "make",
             "-C",
@@ -264,7 +265,7 @@ class TestTheBuildTarget:
             "-f",
             str(MAKEFILE),
             *goals,
-            f"UV_GATE=python3 {REPO_ROOT / 'scripts' / 'uv_gate.py'}",
+            f'UV_GATE=python3 "{gate}"',
         ]
         return subprocess.run(  # ruff: ignore[S603]  # Literal argv, no shell.
             argv,
@@ -348,6 +349,7 @@ class TestEnvironmentIsolation:
             f"wrote into {named} instead"
         )
 
+    @requires_build_probe_files
     def test_the_build_target_is_not_redirected_either(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

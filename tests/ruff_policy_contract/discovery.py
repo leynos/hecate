@@ -1,4 +1,4 @@
-"""Find the files the lint gate runs over, and the configuration it applies.
+"""Find the tracked Python files and the configuration that applies to them.
 
 Ruff does not read one configuration per repository. For each file it walks
 upwards and stops at the nearest directory holding a ``ruff.toml``,
@@ -8,10 +8,12 @@ such file sits between the repository root and a source file: one in a
 subdirectory would re-root the resolution for everything beneath it and make
 the recorded row describe a policy those files do not use.
 
-That makes the two questions here one question. "Which files does the gate
-check" and "does any of them resolve against a nearer configuration" are
+That makes the two questions here one question. "Which Python files are
+tracked" and "does any of them resolve against a nearer configuration" are
 answered by the same pair of readers, so they live together rather than beside
-the readers for the rule selection itself.
+the readers for the rule selection itself. The suppression scan takes its own
+file list from Ruff's ``--show-files`` output instead, so a module excluded
+from the lint targets can appear in one set and not the other.
 """
 
 from __future__ import annotations
@@ -28,11 +30,12 @@ if typ.TYPE_CHECKING:
 
 
 def checked_python_files() -> tuple[Path, ...]:
-    """Return the tracked Python files the lint gate runs over.
+    """Return the tracked Python files.
 
     Read from Git rather than by walking the tree: an untracked scratch file
-    is not part of the gate, and the gate's own targets are directories, so
-    what it checks is exactly what Git tracks under them.
+    is not part of the repository, and the nested-configuration check must
+    cover every tracked module regardless of which directories the lint
+    targets name.
 
     Stubs count. Ruff discovers ``.pyi`` files when it checks a directory and
     applies a configuration to them, so a directory holding only a stub is
