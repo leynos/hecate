@@ -87,7 +87,12 @@ _NOQA_RE = re.compile(
 #: inside backticks, and reports RUF103 on this very text — measured, at this
 #: column — so an example here would be a lint failure on the next upgrade.
 _RUFF_COMMENT_RE = re.compile(
-    r"#\s*(?P<prefix>ruff):\s*"
+    # Whitespace between the prefix and the colon is tolerated so a directive
+    # that only looks like policy still reaches the security-scope rule. The
+    # pinned binary does not honour the spaced spelling today, but the
+    # grammar is Ruff's to change, and a reader that skipped it would clear a
+    # file-wide suppression the day it does.
+    r"#\s*(?P<prefix>ruff)\s*:\s*"
     r"(?P<form>file-ignore|ignore|disable|enable)(?![\w-])"
     r"(?:\[(?P<codes>[^\]]*)\])?\s*(?:#\s*(?P<reason>.*))?",
     flags=re.IGNORECASE,
@@ -200,8 +205,76 @@ def split_codes(
     return written, tuple(code.upper() for code in written)
 
 
+def _directives(comment: str) -> cabc.Iterator[re.Match[str]]:
+    """Yield each Ruff directive in a comment token, in written order.
+
+    ``_RUFF_COMMENT_RE``'s rationale runs to the end of the token, so a plain
+    ``finditer`` would return the first directive only: the second would be
+    inside the first match's reason. Ruff honours both, so the scan resumes at
+    the next directive rather than after the first match.
+
+    Parameters
+    ----------
+    comment : str
+        One comment token, including its leading ``#``.
+
+    Yields
+    ------
+    re.Match[str]
+        One match per directive.
+
+    """
+    position = 0
+    while match := _RUFF_COMMENT_RE.search(comment, position):
+        yield match
+        reason_at = match.start("reason")
+        if reason_at < 0:
+            return
+        follow = _RUFF_COMMENT_RE.search(match.group("reason"))
+        if follow is None:
+            return
+        position = reason_at + follow.start()
+
+
+def _record(match: re.Match[str], comment: str) -> Suppression:
+    """Return the suppression one ``_RUFF_COMMENT_RE`` match spells.
+
+    The rationale ends where the next directive begins, so a comment carrying
+    two directives does not let the second one hide inside the first's reason.
+    Ruff applies both, so both must be read and judged separately.
+
+    Parameters
+    ----------
+    match : re.Match[str]
+        One directive match within ``comment``.
+    comment : str
+        The whole comment token, used to recover the literal spelling.
+
+    Returns
+    -------
+    Suppression
+        The record for this directive, with ``line`` left at zero.
+
+    """
+    written_codes, codes = split_codes(match.group("codes"), whitespace_separates=False)
+    reason = (match.group("reason") or "").strip()
+    # ``reason`` runs to the end of the token, so a second directive on the
+    # same comment would be absorbed into the first's rationale. Cutting it at
+    # that directive keeps each reason with its own decision.
+    if follow := _RUFF_COMMENT_RE.search(reason):
+        reason = reason[: follow.start()].strip()
+    return Suppression(
+        line=0,
+        form=match.group("form").lower(),
+        codes=codes,
+        written_codes=written_codes,
+        written=comment[match.start("prefix") : match.end("form")],
+        reason=reason,
+    )
+
+
 def classify(comment: str) -> Suppression | None:
-    """Return the suppression a comment token spells, or ``None`` for prose.
+    """Return the first suppression a comment token spells, or ``None``.
 
     Parameters
     ----------
@@ -211,10 +284,13 @@ def classify(comment: str) -> Suppression | None:
     Returns
     -------
     Suppression | None
-        The parsed record with ``line`` left at zero for the caller to fill,
-        or ``None`` when the comment is not a suppression. Prose is the common
-        case: most comments explain code and must not be reported as a
-        malformed suppression.
+        The first parsed record with ``line`` left at zero for the caller to
+        fill, or ``None`` when the comment is not a suppression. Prose is the
+        common case: most comments explain code and must not be reported as a
+        malformed suppression. A comment carrying more than one directive is
+        read by :func:`suppressions_in`, which returns every record; this
+        function exists for the single-directive case and the fixtures that
+        drive it.
 
     """
     if match := _NOQA_RE.search(comment):
@@ -233,17 +309,7 @@ def classify(comment: str) -> Suppression | None:
             reason="",
         )
     if match := _RUFF_COMMENT_RE.search(comment):
-        written_codes, codes = split_codes(
-            match.group("codes"), whitespace_separates=False
-        )
-        return Suppression(
-            line=0,
-            form=match.group("form").lower(),
-            codes=codes,
-            written_codes=written_codes,
-            written=comment[match.start("prefix") : match.end("form")],
-            reason=(match.group("reason") or "").strip(),
-        )
+        return _record(match, comment)
     return None
 
 
@@ -262,14 +328,34 @@ def suppressions_in(source: str) -> tuple[Suppression, ...]:
     tuple[Suppression, ...]
         The suppressions the module writes, in the order they appear. Comment
         tokens that are not suppressions are skipped, and a ``#`` inside a
-        string literal is never a comment token, so it cannot appear here.
+        string literal is never a comment token, so it cannot appear here. A
+        token carrying two directives yields one record per directive, because
+        Ruff honours both and each needs its own codes and rationale.
 
     """
-    return tuple(
-        dc.replace(parsed, line=token.start[0])
-        for token in tokenize.generate_tokens(io.StringIO(source).readline)
-        if token.type == tokenize.COMMENT and (parsed := classify(token.string))
-    )
+    records: list[Suppression] = []
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type != tokenize.COMMENT:
+            continue
+        if noqa := _NOQA_RE.search(token.string):
+            written_codes, codes = split_codes(
+                noqa.group("codes"), whitespace_separates=True
+            )
+            records.append(
+                Suppression(
+                    line=token.start[0],
+                    form=NOQA,
+                    codes=codes,
+                    written_codes=written_codes,
+                    written=NOQA,
+                    reason="",
+                )
+            )
+        records.extend(
+            dc.replace(_record(match, token.string), line=token.start[0])
+            for match in _directives(token.string)
+        )
+    return tuple(records)
 
 
 def scan(

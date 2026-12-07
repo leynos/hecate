@@ -1750,3 +1750,31 @@ exists. All three now name `docs/adrs/adr-0005-four-tier-python-linting.md`,
 and a search for `four-tier-python-linting` over this plan resolves every hit
 to the tracked file. The formal review of `879c391` found no other actionable
 comment.
+
+Revision 22: the from-scratch review of `f8f4916` that approval eligibility
+required found six issues the incremental rounds had never inspected, and five
+were valid.
+
+The Major claimed Ruff honours a spaced `ruff :` prefix and that the reader
+missed the file-wide suppression. The premise is false on the pinned binary — a
+spaced `ignore[F401]` left F401 reported — but the fix is still right as a
+guard: the reader now tolerates whitespace before the colon, so a directive
+that only looks like policy still reaches the security-scope rule, and a fixed
+example covers it.
+
+The real defect was a second directive in one comment. Measured on 0.17.3,
+`# ruff: ignore[S404]  # reason  # ruff: ignore[F401]` suppresses both codes,
+and the reader recorded only the first; the second's missing rationale then
+rode on the first's reason. `suppressions_in` now yields one record per
+directive, the first reason ends where the next directive begins, and a fixture
+asserts both records and the missing-rationale message.
+
+Four more were valid. The positive guard cases did not skip in a partial
+checkout and now carry the same skip the other contracts use. The stable-mode
+behaviour case parsed Ruff's JSON directly, so an empty object read as clean,
+and now goes through `reported`. The property generator could emit a rationale
+beginning `noqa`, which is a live bare suppression in the same token; it now
+excludes that prefix, and a fixed example keeps the noqa-first reading
+deliberate. The shared-line fixture's neighbour used a different code, so it
+could not detect a module-wide S404 suppression; it now imports `subprocess`
+twice and asserts S404 remains on the second row.

@@ -29,7 +29,6 @@ together exceed the module-length cap, and each imports the runner from
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from .ruff_run import reported as _read_report
@@ -150,7 +149,7 @@ class TestSuppressionScope:
         """
         suppressed = f"import subprocess\n{_VECTOR}  {_SUPPRESS_S603}\n"
         completed = _run_ruff(tmp_path, suppressed, ("S603",), preview=False)
-        reported = [diagnostic["code"] for diagnostic in json.loads(completed.stdout)]
+        reported = [code for code, _ in _read_report(completed.stdout)]
         assert reported == [], (
             "the suppression was ignored outside preview mode, so the syntax "
             "is preview-only again and the modes the fixtures run under no "
@@ -176,12 +175,8 @@ class TestSuppressionScope:
             f"{_VECTOR}  "
             "# ruff: ignore[subprocess-without-shell-equals-true]  # Named.\n"
         )
-        reported = [
-            diagnostic["code"]
-            for diagnostic in json.loads(
-                _run_ruff(tmp_path, named, ("S603",), preview=False).stdout
-            )
-        ]
+        completed = _run_ruff(tmp_path, named, ("S603",), preview=False)
+        reported = [code for code, _ in _read_report(completed.stdout)]
         assert "S603" in reported, (
             "a rule name in the brackets suppressed S603 outside preview mode, "
             "so names are stable too and the contract's refusal to use them "

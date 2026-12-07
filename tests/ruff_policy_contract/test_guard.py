@@ -18,7 +18,19 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from .reading import repository_files_present
+
+#: The positive cases need the shared configuration and sampled module. The
+#: negative case holds whether or not they are present, so it stays unguarded.
+_requires_shared_files = pytest.mark.skipif(
+    not repository_files_present(),
+    reason=(
+        "the shared configuration or sampled module is absent from this "
+        "working copy (for example inside a mutation-testing sandbox)"
+    ),
+)
 
 
 class TestCallerSpecificFiles:
@@ -31,6 +43,7 @@ class TestCallerSpecificFiles:
             "it would raise FileNotFoundError instead of skipping"
         )
 
+    @_requires_shared_files
     def test_a_present_extra_file_does_not_make_the_guard_false(
         self, tmp_path: Path
     ) -> None:
@@ -42,6 +55,7 @@ class TestCallerSpecificFiles:
             "checkout would skip its contracts"
         )
 
+    @_requires_shared_files
     def test_the_shared_files_still_decide_without_extras(self) -> None:
         """Adding the parameter must not weaken the original check."""
         assert repository_files_present(), (

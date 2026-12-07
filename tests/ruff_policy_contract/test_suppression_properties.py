@@ -55,7 +55,17 @@ _CODE_LIST = st.lists(_CODE, min_size=1, max_size=4)
 #: requires. ``.`` is included so the text is not always a bare word.
 _RATIONALE = st.text(
     alphabet=string.ascii_letters + string.digits + " .", min_size=1, max_size=24
-).filter(lambda text: any(char.isalnum() for char in text))
+).filter(
+    lambda text: (
+        any(char.isalnum() for char in text)
+        # A rationale starting with ``noqa`` is preceded by the second ``#``, so
+        # Ruff and this reader both see a live bare ``noqa`` in the same token.
+        # That is deliberate policy behaviour, tested as a fixed example; letting
+        # the generator produce it would make a property measure two suppressions
+        # while asserting about one.
+        and not text.lstrip().lower().startswith("noqa")
+    )
+)
 
 #: Text with no letter or digit, so it says nothing a reviewer can act on and
 #: the rationale rule treats it as absent.

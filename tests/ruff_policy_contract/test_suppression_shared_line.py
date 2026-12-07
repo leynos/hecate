@@ -93,18 +93,25 @@ class TestTwoToolsOneLine:
         )
 
     def test_a_neighbouring_import_stays_checked(self, tmp_path: Path) -> None:
-        """A trailing suppression covers its own line and no other."""
+        """A trailing suppression covers its own line and no other.
+
+        The neighbour draws the *same* security code, not a different one.
+        Measured on the pinned Ruff, a second ``import subprocess`` is reported
+        with S404 on its own row, so a suppression that had widened to the
+        whole module would silence it. A neighbour asserting only F401 would
+        pass even then, because F401 is not in the written code list.
+        """
         source = (
-            f"{_IMPORT}  # ruff: ignore[S404]  # Runs the pinned Ruff.\nimport os\n"
+            f"{_IMPORT}  # ruff: ignore[S404]  # Runs the pinned Ruff.\n{_IMPORT}\n"
         )
         reported = read_report(run_ruff(tmp_path, source, _IMPORT_CODES).stdout)
         assert ("S404", 1) not in reported, (
             "the suppressed first import line still drew S404"
         )
-        assert ("F401", 2) in reported, (
-            "the unsuppressed import on the next line was not checked, so a "
-            "trailing suppression reaches beyond its own line; it reported "
-            f"{reported}"
+        assert ("S404", 2) in reported, (
+            "the second import, on the next line, lost the same security code "
+            "the suppression names, so the suppression reached beyond its own "
+            f"line; it reported {reported}"
         )
 
     def test_a_pragma_alone_leaves_the_security_code_reported(
