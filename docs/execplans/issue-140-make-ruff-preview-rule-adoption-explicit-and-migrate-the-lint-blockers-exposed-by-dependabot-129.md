@@ -966,7 +966,7 @@ changed how it parses trailing comments, only a re-run of this probe would.
 - Dependabot #129 (closed), head `7366a95844766d37df14b5a74fa0d204692f80de`.
 - Dependabot #176 (open), head `b8bb4bdc8a89ac6d8033eb1875b3825f718aadef`,
   failing job `42041912849`.
-- `docs/adrs/adr-0002-four-tier-python-linting.md` defines the lint tiers this
+- `docs/adrs/adr-0005-four-tier-python-linting.md` defines the lint tiers this
   change must not collapse.
 - `docs/developers-guide.md` "Python gates", "Linting", and "Spelling and new
   documents" sections document the gate behaviour this plan updates.
@@ -1379,7 +1379,7 @@ defects, and each is now closed rather than argued away.
 - *Developer documentation* — `docs/developers-guide.md` gained "Suppressing a
   Ruff diagnostic", covering the syntax, the rationale, casing, comma-separated
   code lists, the breadth rule for security codes and the shared-line shape.
-  `docs/adrs/adr-0002-four-tier-python-linting.md` gained an addendum recording
+  `docs/adrs/adr-0005-four-tier-python-linting.md` gained an addendum recording
   the preview-selection and suppression policies as decisions, which is where a
   reader of the ADR would look for them.
 
@@ -1681,7 +1681,7 @@ unchanged; only the layer that spells the flag moved.
 
 The formal review on `a984662` posted one inline finding and three Developer
 Documentation points, and all four were valid. Both ADR references now name
-`docs/adrs/adr-0002-four-tier-python-linting.md`, the path the ADR rename
+`docs/adrs/adr-0005-four-tier-python-linting.md`, the path the ADR rename
 established. The testing strategy table gained a Ruff policy contract row and
 its count now says six layers; a new "Ruff policy contract layer" subsection
 names each module's responsibility and states that `convention.py` judges
@@ -1741,3 +1741,12 @@ for `--show-files` over the lint targets. The module docstring, the
 `checked_python_files` summary and the guide's "Ruff policy contract layer" now
 say that, and note that the two sets can differ when a module is excluded from
 the lint targets.
+
+Revision 21: the reply thread CodeRabbit kept open through the approval check
+found one more stale reference. The 23 November renumbering renamed the ADR to
+`adr-0005`, but the conformance basis, the developer-documentation record and
+Revision 19's own sentence still named `adr-0002`, a path that no longer
+exists. All three now name `docs/adrs/adr-0005-four-tier-python-linting.md`,
+and a search for `four-tier-python-linting` over this plan resolves every hit
+to the tracked file. The formal review of `879c391` found no other actionable
+comment.
