@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import shlex
+import re
 import shutil
 import subprocess  # noqa: S404 - contract tests invoke fixed local tools.
 import typing as typ
@@ -13,26 +13,9 @@ import yaml
 from json_shape_fixtures import mapping, objects, text_sequence
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-_MAKEUTIL_REVISION: typ.Final = "29fc5a1634ffbaa18a773eed9dff1b2838a45d9c"
-_MAKEUTIL_TOOLCHAIN: typ.Final = "nightly-2026-05-28"
-_MAKEUTIL_INSTALL_TOKENS: typ.Final = (
-    "rustup",
-    "toolchain",
-    "install",
-    "${MAKEUTIL_TOOLCHAIN}",
-    "--profile",
-    "minimal",
-    "RUSTFLAGS=-Zpolonius=next",
-    "cargo",
-    "+${MAKEUTIL_TOOLCHAIN}",
-    "install",
-    "--git",
-    "https://github.com/leynos/makeutil",
-    "--rev",
-    "${MAKEUTIL_REVISION}",
-    "--locked",
-    "--force",
-    "makeutil",
+_MAKEUTIL_VERSION: typ.Final = "0.1.2"
+_MAKEUTIL_ACTION: typ.Final = re.compile(
+    r"^leynos/shared-actions/\.github/actions/install-makeutil@[0-9a-f]{40}$"
 )
 
 
@@ -103,14 +86,17 @@ def _sole_workflow_step(
     return matches[0]
 
 
-def _assert_makeutil_installation(command: object, *, contract: str) -> None:
-    """Assert that `command` installs the pinned Makeutil parser."""
-    assert isinstance(command, str), (
-        f"{contract} must provide a Makeutil installation shell command"
+def _assert_makeutil_installation(step: dict[str, object], *, contract: str) -> None:
+    """Assert that `step` installs the released Makeutil parser, not a build."""
+    uses = step.get("uses")
+    assert isinstance(uses, str), f"{contract} must use the install-makeutil action"
+    assert _MAKEUTIL_ACTION.match(uses), (
+        f"{contract} must use install-makeutil pinned to a full commit"
     )
-    assert (
-        tuple(shlex.split(command.replace("\\\n", ""))) == _MAKEUTIL_INSTALL_TOKENS
-    ), f"{contract} must pin the Makeutil installation command"
+    inputs = mapping(step.get("with"), subject=f"{contract} inputs")
+    assert inputs.get("version") == _MAKEUTIL_VERSION, (
+        f"{contract} must pin Makeutil {_MAKEUTIL_VERSION}"
+    )
 
 
 def test_make_test_requires_makeutil() -> None:
@@ -126,20 +112,10 @@ def test_ci_bootstraps_makeutil_for_each_full_suite() -> None:
         (".github/workflows/ci.yml", "lint-test"),
         (".github/workflows/coverage-main.yml", "coverage-upload"),
     ):
-        job = _workflow_job(workflow_path, job_name)
-        environment = mapping(
-            job.get("env"), subject=f"{workflow_path} Makeutil environment"
-        )
-        assert environment.get("MAKEUTIL_REVISION") == _MAKEUTIL_REVISION, (
-            f"{workflow_path} {job_name} must pin the Makeutil revision"
-        )
-        assert environment.get("MAKEUTIL_TOOLCHAIN") == _MAKEUTIL_TOOLCHAIN, (
-            f"{workflow_path} {job_name} must pin the Makeutil nightly toolchain"
-        )
         parser_step = _sole_workflow_step(
             job_name, "Install Makefile parser", workflow_path=workflow_path
         )
         _assert_makeutil_installation(
-            parser_step.get("run"),
+            parser_step,
             contract=f"{workflow_path} {job_name} Makeutil-install contract",
         )
