@@ -149,7 +149,7 @@ def run_step(
 def run_required(job: str, name: str, cwd: pth.Path, env: dict[str, str]) -> None:
     """Run one step and require it to succeed."""
     completed = run_step(job, name, cwd, env)
-    assert completed.returncode == 0, (  # noqa: S101 - a test helper's contract.
+    assert completed.returncode == 0, (  # ruff: ignore[S101]  # a test helper's contract.
         f"{job}/{name}: {completed.stderr}"
     )
 
@@ -181,7 +181,7 @@ def publish_pypi_from_snapshot(
         return False
     for artefact in (cwd / "dist" / "publish").iterdir():
         already_held = (fake.pypi / artefact.name).exists()
-        assert not already_held, (  # noqa: S101 - a test helper's contract.
+        assert not already_held, (  # ruff: ignore[S101]  # a test helper's contract.
             "PyPI never overwrites"
         )
         shutil.copyfile(artefact, fake.pypi / artefact.name)

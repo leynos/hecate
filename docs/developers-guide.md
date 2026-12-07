@@ -728,17 +728,18 @@ fold rather than against expected values.
 
 ## Testing strategy
 
-The suite has five layers. Each exists because a different class of mistake is
+The suite has six layers. Each exists because a different class of mistake is
 invisible to the others, and the layers are ordered here from the most local
 evidence to the most end-to-end:
 
-| Layer               | Location                                                       | Runs in `make test` | Runs in CI        |
-| ------------------- | -------------------------------------------------------------- | ------------------- | ----------------- |
-| Unit examples       | `tests/test_*.py`                                              | yes                 | yes, via coverage |
-| Behavioural (BDD)   | `tests/features/`, `tests/steps/`                              | yes                 | yes, via coverage |
-| Property-based      | `tests/test_properties.py`, `tests/test_origin_*.py`           | yes                 | yes, via coverage |
-| Workflow contracts  | `tests/test_workflow_contract.py`, `tests/workflow_contracts/` | yes                 | yes, via coverage |
-| CrossHair contracts | `hecate/policy.py`, `hecate/diagnostics.py`                    | **no**              | **no**            |
+| Layer                 | Location                                                       | Runs in `make test` | Runs in CI        |
+| --------------------- | -------------------------------------------------------------- | ------------------- | ----------------- |
+| Unit examples         | `tests/test_*.py`                                              | yes                 | yes, via coverage |
+| Behavioural (BDD)     | `tests/features/`, `tests/steps/`                              | yes                 | yes, via coverage |
+| Property-based        | `tests/test_properties.py`, `tests/test_origin_*.py`           | yes                 | yes, via coverage |
+| Workflow contracts    | `tests/test_workflow_contract.py`, `tests/workflow_contracts/` | yes                 | yes, via coverage |
+| Ruff policy contracts | `tests/ruff_policy_contract/`                                  | yes                 | yes, via coverage |
+| CrossHair contracts   | `hecate/policy.py`, `hecate/diagnostics.py`                    | **no**              | **no**            |
 
 _Table 3: Test layers and where each one runs._
 
@@ -1184,6 +1185,18 @@ dev environment offline from uv's global cache and goes online once only when
 uv proves a file is missing. No separate install step is needed before any
 other target: every gate that needs the environment depends on `build` itself.
 
+`--locked` is deliberate. Without it `uv` re-resolves when `pyproject.toml` and
+`uv.lock` disagree and installs whatever it resolves, which is how a committed
+change can install a Ruff nobody reviewed. With it, that case exits non-zero
+and names `uv lock`; regenerating the lock is then an explicit commit whose
+diff can be read. `tests/ruff_policy_contract/test_provenance.py` holds both
+halves of that contract: the build goal must route through the gate that passes
+the flag, and the version the lock pins must be the version the virtualenv
+imports. The `--locked` check in
+`tests/ruff_policy_contract/test_locked_build.py` runs its throwaway project
+under an isolated `UV_PROJECT_ENVIRONMENT`, so the demonstration never touches
+the repository's own environment.
+
 ### Iterating
 
 The recommended loop is:
@@ -1269,9 +1282,10 @@ _Table 5: Commit gates, local commands, and whether CI runs them._
 
 - **`make check-fmt`** verifies Python formatting with `ruff format --check`
   and Markdown formatting with `mdtablefix --check`.
-- **`make lint`** runs `make lint-python` and `make skylos`. `lint-python`
-  runs `ruff check` and then Pylint 4.0.9 on managed PyPy 3.12. `skylos` runs
-  the installed `df12-skylos` command under Python 3.14 against the roots in
+- **`make lint`** runs `make lint-python`, `make skylos`, the duplication gate,
+  `interrogate`, `yamllint` and `actionlint`. `lint-python` runs `ruff check`
+  and then Pylint 4.0.9 on managed PyPy 3.12. `skylos` runs the installed
+  `df12-skylos` command under Python 3.14 against the roots in
   `[tool.df12_skylos]` (`hecate`), excluding `tests`, in strict dead-code gate
   mode with uploads and provenance disabled. CI runs the same `make lint`
   target, so an unexplained Skylos finding blocks both local commits and pull
@@ -1362,6 +1376,127 @@ or Windows builds. On Linux, download the binary for your architecture from
 `.sha256` file, save it as `makeutil` on `PATH` and make it executable. On
 macOS or Windows, run the full suite in a Linux environment such as WSL or a
 container. Then run `make test`.
+
+### Ruff preview policy
+
+`preview = true` stays on in `[tool.ruff]`, but preview rules are adopted one
+code at a time instead of through the prefix selectors.
+`[tool.ruff.lint].explicit-preview-rules = true` makes Ruff ignore every
+preview rule whose exact code is not named in `select` or `extend-select`.
+Without it a selector such as `D` or `RUF` acquires whatever preview rules a
+future Ruff release adds to that prefix, so a dependency bump could change what
+the gate enforces without a line of this repository moving. Issue #140 records
+the failure that motivated the switch.
+
+Each reviewed preview code is named in `extend-select` beside the linter it
+belongs to. Adopting a rule means adding one line with its rationale; dropping
+one is a deliberate policy edit. Do not put a prefix in that list and do not
+widen a selector to pick up a new preview rule.
+
+The set Ruff actually resolves is recorded in
+`tests/ruff_policy_contract/enabled_rules.txt`, and
+`tests/ruff_policy_contract/test_inventory.py` compares the two in both
+directions, so an unlisted addition fails as loudly as a check that quietly
+stopped running. When a configuration edit or a Ruff upgrade is meant to move
+the set, print the new resolution and review every line that moved:
+
+```shell
+uv run python -m ruff check --show-settings hecate/checker.py
+```
+
+_Code block 6: Recording the resolved Ruff rule set._
+
+The inventory is generated data, but a reviewed artefact: copy the codes in the
+order that command prints them and keep its `# ruff-version:` header in step
+with the binary that produced it. One row describes the whole tree because one
+configuration governs it; a `pyproject.toml` with `[tool.ruff]`, a `ruff.toml`,
+or a `.ruff.toml` in any subdirectory would re-root Ruff for the files beneath
+it and make the row a lie for those files, so the contract fails if one appears.
+`tests/ruff_policy_contract/test_preview_adoption.py` rounds this out by
+running a throwaway project under this repository's configuration: a preview
+rule outside the list stays silent, and an adopted one flags.
+
+### Suppressing a Ruff diagnostic
+
+Write the suppression on the line Ruff reports, name the codes it covers, and
+say why it is safe:
+
+```python
+import subprocess  # ruff: ignore[S404]  # Runs the pinned Ruff, never user input.
+```
+
+_Code block 7: A suppression naming its code and stating why it is safe._
+
+The comment is checked, not merely permitted. Three rules apply.
+
+**Name the codes.** `# ruff: ignore[]`, a bare `# noqa`, and
+`# ruff: file-ignore[]` hide everything the line or file grows, including
+diagnostics nobody has reviewed, so a comment naming no code is refused.
+Several codes go between the brackets, separated by commas:
+`# ruff: ignore[S603, S607]`.
+
+**Write a rationale after a second `#`.** A suppression with no reason is
+indistinguishable from one nobody thought about. A run of punctuation is not a
+reason; the contract wants a letter or a digit in the text.
+
+**Use the canonical spelling.** Ruff matches the prefix, the directive name and
+the codes case-sensitively, so `# RUFF: ignore[S404]` and
+`# ruff: ignore[s404]` both suppress nothing while looking like policy. Write
+`ruff` and `ignore` in lower case and codes in upper case.
+
+`ignore` covers its own line. `file-ignore` and `disable` cover more than one,
+so a security code (`S404`, `S603`, `S607`) in either is refused: the review
+that justified the comment covered one call site, and the form extends it to a
+region. Put `ruff: ignore[...]` on each reviewed call site instead. `enable`
+closes a region and carries no rationale of its own — the reason on its
+`disable` is the reason for both.
+
+A suppression may share its line with another tool's directive. A coverage
+pragma goes after the policy comment and its reason, and both survive:
+
+```python
+slow_call()  # ruff: ignore[S603]  # Vector is a literal.  # pragma: no cover
+```
+
+_Code block 8: A policy comment sharing its line with a coverage pragma._
+
+The convention lives in `tests/ruff_policy_contract/`, which reads every
+project-owned module the lint gate checks, so `make test` fails on a
+suppression that breaks it. `scripts/uv_gate.py` is excluded because it is
+copied byte for byte from shared-actions, so its comments belong upstream.
+`test_reading_suppressions.py` holds the named cases and
+`test_suppression_properties.py` states the same rules over generated comments.
+
+### Ruff policy contract layer
+
+`tests/ruff_policy_contract/` is a package rather than one module because its
+contract does three jobs that must not share an implementation: read, judge,
+and scan. `reading.py` is the filesystem and process boundary. It reads the
+configuration, runs the pinned binary for its version and resolved settings,
+and hands text to everything else. `inventory.py` reads the committed
+`enabled_rules.txt` and the resolution Ruff reports now, so the two directions
+of the inventory contract use different readers. `provenance.py` reads
+`uv.lock` and the recipe `make build` runs, pinning the binary the inventory
+describes. `discovery.py` lists every tracked Python file for the
+nested-configuration check and reports the directories that hold a nearer Ruff
+configuration. The suppression scan takes its file list from Ruff's own
+`--show-files` output for the lint targets instead, so a module excluded from
+the lint targets can appear in one set and not the other. `suppressions.py`
+tokenizes Python source and returns the suppression records it finds, so a `#`
+inside a string literal is never read as policy. `convention.py` judges those
+records and performs no file I/O. `reporting.py` applies that judgement to
+literal text, and `ruff_run.py` runs the pinned binary over a literal fixture
+module and reads its report.
+
+The suppression judgement is pure for a reason. The repository scan in
+`test_suppressions.py` reads the tree, while the named cases and property tests
+feed literal text through the same `suppressions.py` reader and the same
+`convention.violations` judgement. A fixture that agreed with a copy of the
+policy would prove only that the copy works, so there is no copy for it to
+agree with. The scan covers every project-owned module the gate checks; the
+vendored `scripts/uv_gate.py` is the one exclusion, because it is copied byte
+for byte from shared-actions and a local edit would be reverted by the next
+copy.
 
 ### Markdown formatting and lint
 

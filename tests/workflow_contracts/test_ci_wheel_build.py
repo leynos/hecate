@@ -11,7 +11,7 @@ not. The composite action is held to building both artefacts with one plain
 
 from __future__ import annotations
 
-import subprocess  # noqa: S404 - the helper's return type only.
+import subprocess  # ruff: ignore[S404]  # the helper's return type only.
 import sys
 import typing as typ
 from pathlib import Path

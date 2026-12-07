@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import argparse
 import email.parser
-import subprocess  # noqa: S404 - the checks are commands in the environment under test.
+import subprocess  # ruff: ignore[S404]  # the checks are commands in the environment under test.
 import sys
 import tarfile
 import tomllib
@@ -139,7 +139,7 @@ def verify_archives(dist: Path, pyproject: Path) -> None:
 
 def _run(command: list[str], *, cwd: Path) -> None:
     """Run one check, reporting the command and its output when it fails."""
-    completed = subprocess.run(  # noqa: S603 - fixed commands, never a shell.
+    completed = subprocess.run(  # ruff: ignore[S603]  # fixed commands, never a shell.
         command,
         cwd=cwd,
         capture_output=True,

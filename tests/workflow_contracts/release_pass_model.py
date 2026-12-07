@@ -160,7 +160,7 @@ def publish_pypi(
     for path in sorted(publish.iterdir()):
         if upload is not None and path.name not in upload:
             continue
-        assert path.name not in after.pypi, (  # noqa: S101 - a test model's guard.
+        assert path.name not in after.pypi, (  # ruff: ignore[S101]  # a test model's guard.
             "PyPI never overwrites"
         )
         after.pypi[path.name] = path.read_bytes()
@@ -197,13 +197,13 @@ def publish_release(
     output = run_root / "out"
     fetch = release_assets.stage_github(state, bundles, output)
     for name, url in fetch:
-        assert url.startswith("https://"), (  # noqa: S101 - a test model's guard.
+        assert url.startswith("https://"), (  # ruff: ignore[S101]  # a test model's guard.
             "every PyPI download must use HTTPS"
         )
         (output / name).write_bytes(destinations.pypi[name])
     release_assets.check_fetched(state, output)
     for path in sorted(output.iterdir()):
-        assert path.name not in destinations.github, (  # noqa: S101 - a model guard.
+        assert path.name not in destinations.github, (  # ruff: ignore[S101]  # a model guard.
             "the release never overwrites"
         )
         destinations.github[path.name] = path.read_bytes()
@@ -267,10 +267,10 @@ def release_pass(
 def assert_preserved(before: Destinations, after: Destinations) -> None:
     """Require that no name either destination already held has changed."""
     for name, data in before.pypi.items():
-        assert after.pypi[name] == data, (  # noqa: S101 - a test model's guard.
+        assert after.pypi[name] == data, (  # ruff: ignore[S101]  # a test model's guard.
             f"PyPI's {name} must never be overwritten"
         )
     for name, data in before.github.items():
-        assert after.github[name] == data, (  # noqa: S101 - a test model's guard.
+        assert after.github[name] == data, (  # ruff: ignore[S101]  # a test model's guard.
             f"the release's {name} must never be overwritten"
         )
