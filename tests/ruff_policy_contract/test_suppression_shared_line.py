@@ -76,6 +76,24 @@ class TestTwoToolsOneLine:
             f"pass vacuously; it reported {reported}"
         )
 
+    def test_two_unsuppressed_imports_report_s404_on_both_rows(
+        self, tmp_path: Path
+    ) -> None:
+        """The control the neighbouring-line case needs to be non-vacuous.
+
+        Two unsuppressed ``import subprocess`` lines draw S404 on both rows,
+        measured on the pinned Ruff, so a case that asserts S404 survives on
+        the second row would fail if the fixture never drew it there.
+        """
+        reported = read_report(
+            run_ruff(tmp_path, f"{_IMPORT}\n{_IMPORT}\n", _IMPORT_CODES).stdout
+        )
+        assert {("S404", 1), ("S404", 2)} <= set(reported), (
+            "the fixture does not draw S404 on both import rows, so the "
+            "neighbouring-line assertion below would pass vacuously; it "
+            f"reported {reported}"
+        )
+
     def test_naming_one_code_leaves_the_other_on_the_same_line(
         self, tmp_path: Path
     ) -> None:

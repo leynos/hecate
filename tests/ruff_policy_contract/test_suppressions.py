@@ -24,7 +24,7 @@ from __future__ import annotations
 import subprocess  # ruff: ignore[S404]  # Runs the pinned Ruff, never user input.
 import sys
 import typing as typ
-from pathlib import Path
+from pathlib import Path, PurePath, PureWindowsPath
 
 import pytest
 
@@ -80,6 +80,29 @@ def read_module(path: str) -> str:
     return (REPO_ROOT / path).read_text(encoding="utf-8")
 
 
+def _relative_posix(path: PurePath, root: PurePath) -> str:
+    """Return ``path`` relative to ``root`` with POSIX separators.
+
+    Ruff reports backslash-separated paths on Windows, but :data:`VENDORED`
+    is written once in POSIX spelling. Applying ``as_posix`` here is what
+    lets the comparison match on every platform.
+
+    Parameters
+    ----------
+    path : PurePath
+        The path Ruff reported.
+    root : PurePath
+        The repository root it was reported under.
+
+    Returns
+    -------
+    str
+        The root-relative path, spelled with forward slashes.
+
+    """
+    return path.relative_to(root).as_posix()
+
+
 def ruff_show_files(*targets: str) -> tuple[str, ...]:
     """Return the modules Ruff lists for ``targets``, relative to the root.
 
@@ -125,7 +148,7 @@ def ruff_show_files(*targets: str) -> tuple[str, ...]:
     paths: list[str] = []
     for line in completed.stdout.splitlines():
         try:
-            paths.append(Path(line).relative_to(REPO_ROOT).as_posix())
+            paths.append(_relative_posix(Path(line), REPO_ROOT))
         except ValueError as error:
             message = f"Ruff listed a path outside {REPO_ROOT}: {line}"
             raise RuffPolicyError(message) from error
@@ -271,4 +294,28 @@ class TestScanReport:
         assert reported == {}, (
             "a module whose only suppression names a code and a reason was "
             f"reported against: {reported}"
+        )
+
+
+class TestVendoredExclusion:
+    """The vendored spelling is compared after the path conversion."""
+
+    def test_windows_paths_are_converted_before_the_exclusion(self) -> None:
+        """A Windows checkout must still match the POSIX ``VENDORED`` entry.
+
+        ``PureWindowsPath`` drives the Windows branch on Linux: without
+        ``as_posix`` the comparison would see backslashes, and the vendored
+        helper would re-enter the scan it is excluded from.
+        """
+        converted = _relative_posix(
+            PureWindowsPath("C:/repo/scripts/uv_gate.py"),
+            PureWindowsPath("C:/repo"),
+        )
+        assert converted == "scripts/uv_gate.py", (
+            "the conversion kept a platform-specific separator, so the "
+            f"vendored exclusion would miss the helper; it produced {converted!r}"
+        )
+        assert converted in VENDORED, (
+            "the converted path did not match the vendored entry, so the "
+            "helper would be scanned as project-owned code"
         )
