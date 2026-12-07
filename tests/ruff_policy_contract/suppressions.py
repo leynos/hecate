@@ -210,8 +210,9 @@ def _directives(comment: str) -> cabc.Iterator[re.Match[str]]:
 
     ``_RUFF_COMMENT_RE``'s rationale runs to the end of the token, so a plain
     ``finditer`` would return the first directive only: the second would be
-    inside the first match's reason. Ruff honours both, so the scan resumes at
-    the next directive rather than after the first match.
+    inside the first match's reason. Ruff honours both, so the scan resumes
+    inside the first match rather than after it, where the following
+    directive's ``#`` still exists.
 
     Parameters
     ----------
@@ -227,13 +228,11 @@ def _directives(comment: str) -> cabc.Iterator[re.Match[str]]:
     position = 0
     while match := _RUFF_COMMENT_RE.search(comment, position):
         yield match
-        reason_at = match.start("reason")
-        if reason_at < 0:
-            return
-        follow = _RUFF_COMMENT_RE.search(match.group("reason"))
-        if follow is None:
-            return
-        position = reason_at + follow.start()
+        # Resume inside this match: the reason group consumes the rest of the
+        # token, and the next directive's ``#`` is not part of the captured
+        # text. Starting after the form word cannot re-match this directive,
+        # because the prefix is behind it.
+        position = match.start("form") + 1
 
 
 def _record(match: re.Match[str], comment: str) -> Suppression:
@@ -259,10 +258,13 @@ def _record(match: re.Match[str], comment: str) -> Suppression:
     written_codes, codes = split_codes(match.group("codes"), whitespace_separates=False)
     reason = (match.group("reason") or "").strip()
     # ``reason`` runs to the end of the token, so a second directive on the
-    # same comment would be absorbed into the first's rationale. Cutting it at
-    # that directive keeps each reason with its own decision.
-    if follow := _RUFF_COMMENT_RE.search(reason):
-        reason = reason[: follow.start()].strip()
+    # same comment would be absorbed into the first's rationale. The search
+    # starts inside this match and slices the original token, because the
+    # captured reason begins after the second ``#``: an immediately adjacent
+    # directive leaves no prose behind for the capture to hold.
+    follow = _RUFF_COMMENT_RE.search(comment, match.start("form") + 1)
+    if follow is not None and match.start("reason") >= 0:
+        reason = comment[match.start("reason") : follow.start()].strip()
     return Suppression(
         line=0,
         form=match.group("form").lower(),

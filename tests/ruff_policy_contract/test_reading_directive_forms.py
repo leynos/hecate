@@ -50,6 +50,28 @@ class TestDirectivesSharingOneComment:
             "report it rather than let it ride on the first's reason"
         )
 
+    def test_two_bare_directives_each_report_a_missing_rationale(self) -> None:
+        """Both directives are live, so both missing reasons are reported.
+
+        The second can follow the first with no prose between them; the reader
+        must not absorb it into the first's rationale.
+        """
+        source = "x = 1  # ruff: ignore[S404]  # ruff: ignore[F401]\n"
+        first, second = suppressions_in(source)
+        assert (first.codes, first.reason) == (("S404",), ""), (
+            "the first directive's rationale is the second directive's text, "
+            "so the reader stopped at the first decision"
+        )
+        assert (second.codes, second.reason) == (("F401",), ""), (
+            "the second bare directive was not read, so its missing rationale "
+            "would pass unexamined"
+        )
+        messages = violations((first, second))
+        assert sum("no rationale" in message for message in messages) == 2, (
+            "each bare directive needs its own missing-rationale message; "
+            f"the convention reported {messages}"
+        )
+
     def test_a_noqa_after_a_rationale_is_still_a_bare_noqa(self) -> None:
         """Ruff reads ``noqa`` after any ``#`` in the comment.
 
