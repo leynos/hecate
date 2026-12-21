@@ -86,15 +86,12 @@ def _shadow(node: ast.AST) -> str | None:
 
 
 def _outer_expressions(node: ast.AST) -> cabc.Iterator[ast.AST]:
-    """Visit defaults, bases and decorators in the enclosing namespace."""
+    """Visit defaults and decorators in the enclosing namespace."""
     if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
         yield from node.args.defaults
         yield from (arg for arg in node.args.kw_defaults if arg is not None)
     if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
         yield from node.decorator_list
-    if isinstance(node, ast.ClassDef):
-        yield from node.bases
-        yield from node.keywords
 
 
 def _nodes(scope: _Scope) -> cabc.Iterator[ast.AST]:
@@ -105,7 +102,11 @@ def _nodes(scope: _Scope) -> cabc.Iterator[ast.AST]:
         )
     if not isinstance(scope, ast.Module):
         yield from scope.type_params
-    pending: list[ast.AST] = list(scope.body)
+    yield from _walk(list(scope.body))
+
+
+def _walk(pending: list[ast.AST]) -> cabc.Iterator[ast.AST]:
+    """Traverse a body or class header without crossing a scope boundary."""
     while pending:
         node = pending.pop()
         yield node
@@ -113,6 +114,9 @@ def _nodes(scope: _Scope) -> cabc.Iterator[ast.AST]:
             node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda
         ):
             pending.extend(_outer_expressions(node))
+        elif isinstance(node, ast.TypeAlias):
+            # Only the alias name binds here. Its value has a deferred scope.
+            yield node.name
         elif not isinstance(
             node, ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
         ):
@@ -231,6 +235,19 @@ def _uncertain(tree: ast.Module) -> set[str]:
     return names
 
 
+def _class_bindings(node: ast.ClassDef, outer: _Bindings) -> _Bindings:
+    """Keep type parameters in scope even when methods skip class attributes."""
+    return outer | dict.fromkeys(filter(None, map(_shadow, node.type_params)))
+
+
+def _base_imports(node: ast.ClassDef, outer: _Bindings) -> cabc.Iterator[LiteralImport]:
+    """Resolve bases before class attributes exist, including metaclass arguments."""
+    bindings = _class_bindings(node, outer)
+    for expr in _walk([*node.bases, *node.keywords]):
+        if isinstance(expr, ast.Call) and (edge := _resolve(expr, bindings)):
+            yield edge
+
+
 def collect_literal_imports(tree: ast.Module) -> list[LiteralImport]:
     """Find supported absolute importlib dependencies in parsed source.
 
@@ -250,9 +267,16 @@ def collect_literal_imports(tree: ast.Module) -> list[LiteralImport]:
         for name in ambiguous:
             visible.pop(name, None)
         # Methods and nested classes cannot close over a class namespace.
-        enclosing = inherited if isinstance(scope, ast.ClassDef) else visible
+        enclosing = (
+            _class_bindings(scope, inherited)
+            if isinstance(scope, ast.ClassDef)
+            else visible
+        )
         for node in nodes:
-            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            if isinstance(node, ast.ClassDef):
+                results.extend(_base_imports(node, visible))
+                scan(node, enclosing)
+            elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
                 scan(node, enclosing)
             elif isinstance(node, ast.Call) and (edge := _resolve(node, visible)):
                 results.append(edge)

@@ -218,3 +218,35 @@ def test_function_annotations_are_outside_the_scan() -> None:
         "pkg.default",
         "pkg.body",
     }, "Scan only the default and body."
+
+
+def test_generic_class_parameter_shadows_loader() -> None:
+    """Class parameters reach bases and methods, while attributes stay local."""
+    tree = ast.parse(
+        "from importlib import import_module as load\n"
+        '@load("pkg.decorator")\n'
+        'class Box[load](load("pkg.base")):\n'
+        "    def run(self):\n"
+        '        return load("pkg.method")\n'
+        'class Other[T](load("pkg.other_base")):\n'
+        "    load = unrelated\n"
+        "    def run(self):\n"
+        '        return load("pkg.other_method")\n'
+    )
+    assert {edge.target for edge in collect_literal_imports(tree)} == {
+        "pkg.decorator",
+        "pkg.other_base",
+        "pkg.other_method",
+    }, "Only the type parameter shadows the loader in bases and methods."
+
+
+def test_alias_parameter_stays_in_type_alias() -> None:
+    """A deferred type alias cannot hide an enclosing loader."""
+    tree = ast.parse(
+        "from importlib import import_module as load\n"
+        "type Alias[load] = list[load]\n"
+        'load("pkg.real")\n'
+    )
+    assert collect_literal_imports(tree) == [LiteralImport("pkg.real", 3, 0)], (
+        "The type parameter is local to the alias."
+    )

@@ -96,9 +96,11 @@ followed by a call to the module's `import_module` function. Use an absolute
 name with identifier components and a literal string as the first positional
 argument or the `name` keyword. The binding must precede the call and be
 unconditional and unique in its scope. Hecate skips shadowed or ambiguous
-bindings, lambda bodies, comprehensions and function parameter and return
-annotations. It checks decorators and argument defaults in the enclosing scope.
-Star imports make the affected scope uncertain.
+bindings, lambda bodies, comprehensions, type alias values and function
+parameter and return annotations. It checks decorators and argument defaults in
+the enclosing scope. Class type parameters can shadow a loader in base
+expressions and methods. Ordinary class attributes do not shadow the loader
+inside methods. Star imports make the affected scope uncertain.
 
 A `global` or `nonlocal` declaration or assignment expression excludes the
 affected name throughout the file. Assigning to or deleting `import_module`
