@@ -19,15 +19,13 @@ ignores, and reusable tests.
 
 The checker must parse `import x` and `from x import y`, resolve relative
 imports, expand statically visible `__init__.py` re-exports, and classify
-imports against TOML policy. It does not execute imports or perform general
-semantic inference. An opt-in syntax check can recognize a small set of literal
-`importlib.import_module` calls when their binding is unambiguous.
+imports against TOML policy. It does not execute imports or perform semantic
+inference.
 
 ## Decision drivers
 
 - Keep v1 small enough to audit and maintain internally.
 - Avoid runtime import loading and dynamic execution.
-- Keep literal import-call checking opt-in and conservative.
 - Keep policy semantics independent of the parsing engine.
 - Support deterministic diagnostics suitable for CI snapshots.
 - Leave room for Astroid or another engine behind an interface later.
@@ -36,7 +34,7 @@ semantic inference. An opt-in syntax check can recognize a small set of literal
 
 | Option        | Strengths                                                                                   | Weaknesses                                                                           | Outcome                             |
 | ------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------- |
-| stdlib `ast`  | No parser dependency; stable syntax tree for import statements; enough for v1 requirements. | No semantic inference; cannot resolve computed imports.                              | Accepted for v1.                    |
+| stdlib `ast`  | No parser dependency; stable syntax tree for import statements; enough for v1 requirements. | No semantic inference; cannot resolve dynamic imports.                               | Accepted for v1.                    |
 | Astroid       | Offers inference and richer Python object modelling.                                        | Adds dependency and false-confidence risk before projects prove inference is needed. | Deferred.                           |
 | Semgrep       | Strong local syntax-rule engine and useful for non-graph checks.                            | Not the core import graph engine; policy and re-export handling remain custom work.  | Out of scope for v1 graph checking. |
 | Import Linter | Mature architecture-linting concepts such as forbidden and layered contracts.               | Hecate needs df12-specific TOML shape, re-export semantics, and migration path.      | Borrow concepts, not dependency.    |
@@ -129,24 +127,14 @@ _Figure 1: Import edge evaluation from statement collection to policy outcome._
   - Keep project policy in TOML rather than Python code.
 - Non-goals:
   - Execute imports through `importlib`.
-  - Infer computed dynamic imports or runtime aliasing.
+  - Infer dynamic imports or runtime aliasing.
   - Add Semgrep or Astroid as v1 dependencies.
   - Rewrite imports automatically.
   - Support non-Python languages.
 
 ## Known risks and limitations
 
-- Literal import-call checking is disabled by default. With
-  `check_literal_imports = true`, Hecate recognizes calls to
-  `importlib.import_module` through an unshadowed `import importlib`,
-  `import importlib as loader`, or `from importlib import import_module` alias.
-  The argument must be a non-empty absolute dotted string literal. A recognized
-  call creates the same import edge as a direct import at the call's source
-  line, but it does not add a namespace export. Reassigned or conditional
-  bindings, relative names, and computed names remain outside the check. The
-  CLI can override the TOML setting with `--check-literal-imports` or
-  `--no-check-literal-imports`.
-- Computed dynamic imports remain invisible to static analysis.
+- Dynamic imports are invisible to v1.
 - Non-literal `__all__` falls back to the default public-name rule instead of
   evaluating code. Explicit imports are unaffected, because `__all__` does not
   govern them. The evaluator reads plain and augmented assignments of literal
@@ -174,6 +162,24 @@ Episodic.
 The design borrows concepts from Import Linter forbidden contracts, layered
 contracts, external-package handling, and ignore entries[^1], while keeping
 Hecate's configuration focused on ordered groups and allowed dependencies.[^2]
+
+## Addendum, 21 December 2026
+
+The original exclusion of dynamic imports now has one opt-in exception.
+`check_literal_imports` defaults to `false` to preserve existing results.
+`--check-literal-imports` and `--no-check-literal-imports` override the setting
+for one run.
+
+An absolute literal passed to `importlib.import_module` identifies a dependency
+without executing project code. The scanner recognizes `import importlib`,
+`import importlib as loader`, and `from importlib import import_module` with an
+optional alias. The ordinary policy applies at the call site. The call creates
+no export.
+
+Computed and relative names, ambiguous or reassigned bindings and `__import__`
+remain outside inference. The scanner skips function annotations, type alias
+values, lambda bodies and comprehensions. See the
+[users' guide](../users-guide.md#literal-dynamic-imports) for binding rules.
 
 ______________________________________________________________________
 

@@ -47,6 +47,16 @@ The new `hecate check` options are:
   carries them.
 - `--fail-on-warnings` exits `1` when warning-level edges were reported; see
   [Warning-level dependency directions](#warning-level-dependency-directions).
+- `--check-literal-imports` and `--no-check-literal-imports` override
+  `check_literal_imports` for one run.
+
+## Literal dynamic imports
+
+The new `check_literal_imports` setting defaults to `false`. Try
+`hecate check --check-literal-imports` before enabling it in CI. Supported
+`importlib.import_module` calls with literal absolute names can reveal
+previously unreported dependencies. See
+[literal dynamic imports](users-guide.md#literal-dynamic-imports) for examples.
 
 ## External edges
 

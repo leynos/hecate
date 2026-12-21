@@ -250,3 +250,53 @@ def test_alias_parameter_stays_in_type_alias() -> None:
     assert collect_literal_imports(tree) == [LiteralImport("pkg.real", 3, 0)], (
         "The type parameter is local to the alias."
     )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'importlib.import_module("pkg.adapter"); import importlib',
+        'def f():\n    importlib.import_module("pkg.adapter")\nimport importlib',
+        'import importlib as m\nm("pkg.adapter")',
+        (
+            "from importlib import import_module as load\n"
+            'load.import_module("pkg.adapter")'
+        ),
+        (
+            "import importlib\n"
+            "def replace():\n"
+            "    global importlib\n"
+            "    importlib = other\n"
+            'importlib.import_module("pkg.adapter")'
+        ),
+        (
+            "def outer():\n"
+            "    from importlib import import_module as load\n"
+            "    def replace():\n"
+            "        nonlocal load\n"
+            "        load = other\n"
+            '    load("pkg.adapter")'
+        ),
+        (
+            "from importlib import import_module as load\n"
+            "(load := other)\n"
+            'load("pkg.adapter")'
+        ),
+        (
+            "from importlib import import_module as load\n"
+            "[(load := item) for item in items]\n"
+            'load("pkg.adapter")'
+        ),
+        (
+            "from importlib import import_module as load\n"
+            "def handle():\n"
+            "    try:\n"
+            "        work()\n"
+            "    except Error as load:\n"
+            '        load("pkg.adapter")'
+        ),
+    ],
+)
+def test_unproven_loader_is_ignored(source: str) -> None:
+    """Require a matching earlier import even when a function might run later."""
+    assert not collect_literal_imports(ast.parse(source)), source
