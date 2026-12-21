@@ -1,7 +1,7 @@
 """Load the literal-import examples from the published users' guide.
 
 The same strict parser serves CLI integration tests and BDD scenarios. A
-missing or altered fence fails at collection instead of testing copied prose.
+missing or malformed fence fails the tests that load the examples.
 """
 
 from __future__ import annotations

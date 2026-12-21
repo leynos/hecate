@@ -855,6 +855,27 @@ Run the behavioural layer on its own with:
 uv run pytest tests/steps -v
 ```
 
+### Literal import examples
+
+The [documentation style guide](documentation-style-guide.md) requires a unique
+`<!-- tested-example: <identifier> -->` marker immediately before each fenced
+example in the [users' guide](users-guide.md). Keep the identifier stable when
+editing an example.
+
+The shared loader in `tests/steps/documented_examples.py` currently checks only
+the literal dynamic imports section. It accepts `literal-imports-toml` and
+`literal-imports-python`. The CLI tests in
+`tests/steps/test_literal_imports_cli.py` use the published setting. The
+scenario in `tests/features/literal_imports_guide.feature` uses both examples
+through `tests/steps/test_literal_imports_guide_steps.py`.
+`tests/steps/test_documented_examples.py` checks malformed fences and
+identifiers. [Issue 219](https://github.com/leynos/hecate/issues/219) tracks
+coverage of the remaining sections.
+
+Keep specific binding regressions in `tests/test_literal_imports.py` and
+generated ordering and mutation cases in `tests/test_literal_binding_order.py`.
+Run `make test` to exercise these contracts after editing the examples.
+
 ### Property tests
 
 Property tests cover the rules that must hold across an open-ended input space,
