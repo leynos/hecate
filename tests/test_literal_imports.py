@@ -300,3 +300,59 @@ def test_alias_parameter_stays_in_type_alias() -> None:
 def test_unproven_loader_is_ignored(source: str) -> None:
     """Require a matching earlier import even when a function might run later."""
     assert not collect_literal_imports(ast.parse(source)), source
+
+
+def test_star_import_preserves_independent_local_loader() -> None:
+    """A wildcard can replace a module loader but cannot reach a local import."""
+    tree = ast.parse(
+        "import importlib\n"
+        "from plugins import *\n"
+        "def uncertain():\n"
+        '    return importlib.import_module("pkg.uncertain")\n'
+        "def local():\n"
+        "    from importlib import import_module as load\n"
+        '    return load("pkg.local")\n'
+    )
+    assert collect_literal_imports(tree) == [LiteralImport("pkg.local", 7, 11)], (
+        "Only the independently imported loader has a known binding."
+    )
+
+
+@pytest.mark.parametrize(
+    ("declaration", "target"),
+    [
+        ("load: object", "pkg.adapter"),
+        ("load: object = replacement", None),
+        ("lib.import_module: object", "pkg.adapter"),
+        ("lib.import_module: object = replacement", None),
+    ],
+)
+def test_only_value_assignments_replace_loaders(
+    declaration: str, target: str | None
+) -> None:
+    """An annotation alone leaves the stored module or function unchanged."""
+    tree = ast.parse(
+        "import importlib as lib\n"
+        "from importlib import import_module as load\n"
+        f"{declaration}\n"
+        'load("pkg.adapter")\n'
+    )
+    expected = [] if target is None else [LiteralImport(target, 4, 0)]
+    assert collect_literal_imports(tree) == expected, declaration
+
+
+def test_function_annotation_declares_a_local_name() -> None:
+    """An unassigned local is distinct from a loader in the enclosing scope."""
+    tree = ast.parse(
+        "from importlib import import_module as load\n"
+        "def f():\n"
+        "    load: object\n"
+        '    load("pkg.local")\n'
+        "def g():\n"
+        "    from importlib import import_module as load\n"
+        "    load: object\n"
+        '    load("pkg.imported")\n'
+    )
+    assert collect_literal_imports(tree) == [LiteralImport("pkg.imported", 8, 4)], (
+        "Only the second function has a value bound to its local name."
+    )

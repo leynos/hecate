@@ -13,6 +13,7 @@ import pytest
 
 from hecate.cli import main
 
+from .documented_examples import literal_examples
 from .fixture_setup import policy_toml, write_base_package
 
 if typ.TYPE_CHECKING:
@@ -35,7 +36,7 @@ def project(tmp_path: Path) -> Path:
     adapter = sample / "adapters" / "outbound" / "db.py"
     adapter.write_text('raise RuntimeError("executed adapter")\n', encoding="utf-8")
     policy = policy_toml().replace(
-        "[tool.hecate]", "[tool.hecate]\ncheck_literal_imports = true"
+        "[tool.hecate]", literal_examples()["literal-imports-toml"].rstrip(), 1
     )
     (tmp_path / "architecture.toml").write_text(policy, encoding="utf-8")
     return tmp_path

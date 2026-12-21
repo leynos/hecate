@@ -18,7 +18,17 @@ if typ.TYPE_CHECKING:
 
 @dc.dataclass(frozen=True, slots=True)
 class LiteralImport:
-    """A dependency at a call site, with no implied namespace export."""
+    """A dependency at a call site, with no implied namespace export.
+
+    Attributes
+    ----------
+    target : str
+        Absolute dotted module name.
+    lineno : int
+        One-based line of the call.
+    col_offset : int
+        Zero-based UTF-8 byte offset on that line.
+    """
 
     target: str
     lineno: int
@@ -136,13 +146,29 @@ def _definitions(
         yield name, None
 
 
-def _bindings(nodes: list[ast.AST], body: list[ast.stmt]) -> _Bindings:
+def _declarations(nodes: cabc.Iterable[ast.AST]) -> set[ast.AST]:
+    """Annotation-only targets have Store context but receive no value."""
+    return {
+        node.target
+        for node in nodes
+        if isinstance(node, ast.AnnAssign) and node.value is None
+    }
+
+
+def _bindings(nodes: list[ast.AST], scope: _Scope) -> _Bindings:
     """Exclude multiply defined names regardless of traversal order."""
-    direct = set(body)
+    direct = set(scope.body)
+    declarations = _declarations(nodes)
     bindings: _Bindings = {}
-    for node in nodes:
-        for name, binding in _definitions(node, direct):
-            bindings[name] = None if name in bindings else binding
+    definitions = (
+        _definitions(node, direct) for node in nodes if node not in declarations
+    )
+    for name, binding in itertools.chain.from_iterable(definitions):
+        bindings[name] = None if name in bindings else binding
+    if isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
+        # Function declarations hide outer values but retain local imports.
+        local_names = (item.id for item in declarations if isinstance(item, ast.Name))
+        return dict.fromkeys(local_names) | bindings
     return bindings
 
 
@@ -215,6 +241,7 @@ def _uncertain(tree: ast.Module) -> set[str]:
     """Account for writes across scopes without simulating execution."""
     names: set[str] = set()
     writes: set[str] = set()
+    declarations = _declarations(ast.walk(tree))
     for node in ast.walk(tree):
         match node:
             case ast.Global() | ast.Nonlocal():
@@ -226,7 +253,7 @@ def _uncertain(tree: ast.Module) -> set[str]:
                 value=ast.Name(id=name),
                 attr="import_module",
                 ctx=ast.Store() | ast.Del(),
-            ):
+            ) if node not in declarations:
                 writes.add(name)
     if writes:
         aliases = _loader_aliases(tree)
@@ -253,6 +280,16 @@ def collect_literal_imports(tree: ast.Module) -> list[LiteralImport]:
 
     For example, a call through an imported alias of ``import_module``
     contributes a dependency at the call site without exporting the target.
+
+    Parameters
+    ----------
+    tree : ast.Module
+        Parsed project source. No project code is executed.
+
+    Returns
+    -------
+    list[LiteralImport]
+        Supported call sites in traversal order, before source-order merging.
     """
     results: list[LiteralImport] = []
     ambiguous = _uncertain(tree)
@@ -260,10 +297,8 @@ def collect_literal_imports(tree: ast.Module) -> list[LiteralImport]:
     def scan(scope: _Scope, inherited: _Bindings) -> None:
         """Index this scope before resolving its calls and child scopes."""
         nodes = list(_nodes(scope))
-        local = _bindings(nodes, scope.body)
-        if "*" in local:
-            return
-        visible = inherited | local
+        local = _bindings(nodes, scope)
+        visible = {} if "*" in local else inherited | local
         for name in ambiguous:
             visible.pop(name, None)
         # Methods and nested classes cannot close over a class namespace.

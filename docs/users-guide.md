@@ -75,6 +75,7 @@ duplicate from one group.
 Literal checks are disabled by default. Enable them in `[tool.hecate]` when a
 project wants Hecate to classify supported calls to `importlib.import_module`.
 
+<!-- tested-example: literal-imports-toml -->
 ```toml
 [tool.hecate]
 check_literal_imports = true
@@ -83,6 +84,7 @@ check_literal_imports = true
 For example, the following function introduces a dependency on
 `sample.adapters.db` at the line containing the call.
 
+<!-- tested-example: literal-imports-python -->
 ```python
 from importlib import import_module as load
 
@@ -100,7 +102,10 @@ bindings, lambda bodies, comprehensions, type alias values and function
 parameter and return annotations. It checks decorators and argument defaults in
 the enclosing scope. Class type parameters can shadow a loader in base
 expressions and methods. Ordinary class attributes do not shadow the loader
-inside methods. Star imports make the affected scope uncertain.
+inside methods. Star imports make the affected scope uncertain. A function that
+imports its own loader still has a known binding. A declaration such as
+`load: object` preserves an existing local import. A declaration inside a
+function without a local import hides an outer loader.
 
 A `global` or `nonlocal` declaration or assignment expression excludes the
 affected name throughout the file. Assigning to or deleting `import_module`

@@ -16,7 +16,10 @@ analysis can and cannot know.
 - [AGENTS.md](../AGENTS.md) holds the coding, testing, and commit conventions
   that apply to every change. This guide does not restate them.
 - [ADR 001](adrs/adr-0001-stdlib-ast-import-engine.md) records why the standard
-  library `ast` module is the v1 engine, and catalogues its limitations.
+  library `ast` module is the v1 engine, and preserves the original v1
+  limitations.
+- [ADR 0006](adrs/adr-0006-literal-importlib-imports.md) records the opt-in
+  check for unambiguous literal `importlib.import_module` calls.
 - [ADR 0005: four-tier Python commit-gate linting](
   adrs/adr-0005-four-tier-python-linting.md) records the lint tiers and the
   Skylos dead-code gate.
@@ -495,9 +498,12 @@ limit rather than as a new bug.
   is unambiguous. A recognized call is evaluated as an ordinary import at the
   call's line, without adding a namespace export. Reassigned or conditionally
   bound aliases, relative names, computed names and `__import__` calls remain
-  outside the check. The scanner skips function annotations, lambda bodies and
-  comprehensions. A write to `import_module` through a known module alias
-  invalidates all loader aliases in that file. The option is disabled by
+  outside the check. The scanner skips function annotations, type alias values,
+  lambda bodies and comprehensions. An import in a local scope is evaluated
+  independently from a wildcard import in another scope. An annotation alone
+  leaves an imported value in place, while an annotation with a value
+  assignment replaces it. A write to `import_module` through a known module
+  alias invalidates all loader aliases in that file. The option is disabled by
   default. The CLI can override it with `--check-literal-imports` and
   `--no-check-literal-imports`.
 - **Non-literal `__all__` is unknowable.** The wildcard selection falls back to
@@ -514,9 +520,9 @@ limit rather than as a new bug.
   through a call or a comprehension is a definition, not an import, and cannot
   be followed to its origin.
 
-[ADR 001](adrs/adr-0001-stdlib-ast-import-engine.md) records the rationale for
-accepting these limits in v1 and the conditions under which another engine
-would be introduced.
+[ADR 001](adrs/adr-0001-stdlib-ast-import-engine.md) preserves the original v1
+decision. [ADR 0006](adrs/adr-0006-literal-importlib-imports.md) records the
+targeted opt-in exception for literal imports.
 
 ## Module layout
 
