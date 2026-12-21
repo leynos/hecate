@@ -181,9 +181,9 @@ pass silently, and `warn` targets, which are reported without failing; the two
 are disjoint, and configuration rejects a target listed in both.
 `IgnoredImport` is one documented ignore; `ignore_matches` matches both
 endpoints by dotted prefix. `ArchitecturePolicy` also carries `strict`,
-`include_external_packages`, the severity for unresolved internal edges, and
-`unclassified_modules`, which selects how a discovered module no group
-classifies is reported.
+`include_external_packages`, `check_literal_imports`, the severity for
+unresolved internal edges, and `unclassified_modules`, which selects how a
+discovered module no group classifies is reported.
 
 `find_shadowed_prefixes` in `policy.py` defines the pure cross-group shadowing
 rule; `_validate_policy` in `config.py` enforces it while loading TOML.
@@ -239,6 +239,12 @@ the name arithmetic:
 `collect_import_statements` takes the dotted module name from
 `DiscoveredModule` rather than re-deriving it from the path, so the importer
 recorded on each statement is the same name every other pass knows the file by.
+
+With literal checks enabled, `literal_imports.py` examines the same syntax
+tree. The collector turns each supported call into a `DirectImport` for edge
+classification. Namespace analysis still uses the original syntax tree. For
+example, calling `importlib.import_module("sample.adapters.db")` does not bind
+`sample` in the caller.
 
 `collect_import_statements` returns statements in source order. `ast.walk`
 traverses the tree in no specified order, which stops matching source order as
@@ -481,8 +487,16 @@ These limits are properties of parsing source without executing it. They are
 recorded here so that a surprising green result is investigated as a known
 limit rather than as a new bug.
 
-- **Dynamic imports are invisible.** `importlib.import_module(...)`,
-  `__import__(...)`, and any computed module name produce no edge.
+- **Computed dynamic imports are invisible.** Set
+  `check_literal_imports = true` in `[tool.hecate]` to check a literal absolute
+  dotted name passed to `importlib.import_module`. The check recognizes
+  `import importlib`, `import importlib as loader`, and
+  `from importlib import import_module` with an optional alias when the binding
+  is unambiguous. A recognized call is evaluated as an ordinary import at the
+  call's line, without adding a namespace export. Reassigned or conditionally
+  bound aliases, relative names, computed names and `__import__` calls remain
+  outside the check. The option is disabled by default. The CLI can override it
+  with `--check-literal-imports` and `--no-check-literal-imports`.
 - **Non-literal `__all__` is unknowable.** The wildcard selection falls back to
   the public-name rule. Explicit imports are unaffected, because `__all__` does
   not govern them.
@@ -518,7 +532,8 @@ modules at the top.
 | `config_helpers.py`    | Internal TOML readers and validators, reporting `ConfigError`.        | `policy`                                                       |
 | `config_validation.py` | Apply policy validation rules and format their diagnostics.           | `config_helpers`, `policy`                                     |
 | `diagnostics.py`       | Hold the stable, ordered diagnostic dataclasses and their JSON forms. | `policy`                                                       |
-| `imports.py`           | Discover a root's modules, and collect import statements from them.   | `source`                                                       |
+| `imports.py`           | Discover modules and collect dependencies.                            | `source`, `literal_imports`                                    |
+| `literal_imports.py`   | Identify literal calls through unambiguous bindings.                  | None                                                           |
 | `policy.py`            | Hold the validated group, allow-list, warn-list, and ignore model.    | `imports`                                                      |
 | `namespaces.py`        | Model bindings and wildcard exports per module.                       | `all_sequence`, `imports`, `module_scope`, `source`            |
 | `origins.py`           | Resolve an import target to the modules that supply it.               | `namespaces`                                                   |

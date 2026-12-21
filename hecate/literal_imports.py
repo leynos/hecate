@@ -1,0 +1,243 @@
+"""Resolve literal importlib calls without executing code or creating bindings.
+
+Index the whole scope before checking its calls. A later assignment can make
+a name local even when it follows the call. Only an unconditional import with
+no competing definition can establish the identity of a loader.
+"""
+
+from __future__ import annotations
+
+import ast
+import dataclasses as dc
+import typing as typ
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
+
+@dc.dataclass(frozen=True, slots=True)
+class LiteralImport:
+    """A dependency at a call site, with no implied namespace export."""
+
+    target: str
+    lineno: int
+    col_offset: int
+
+
+type _Scope = ast.Module | ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+type _Loader = typ.Literal["module", "function"]
+
+
+@dc.dataclass(frozen=True, slots=True)
+class _Binding:
+    """An unconditional loader import with its original source position."""
+
+    kind: _Loader
+    position: tuple[int, int]
+
+    def precedes(self, kind: _Loader, position: tuple[int, int]) -> bool:
+        """Check that a call uses this spelling after the import."""
+        return self.kind == kind and self.position < position
+
+
+type _Bindings = dict[str, _Binding | None]
+
+
+def _imports(
+    node: ast.Import | ast.ImportFrom,
+) -> cabc.Iterator[tuple[str, _Loader | None]]:
+    """Yield each bound name and loader kind, if any, for an import."""
+    for alias in node.names:
+        if isinstance(node, ast.Import):
+            name = alias.asname or alias.name.partition(".")[0]
+            yield name, "module" if alias.name == "importlib" else None
+        else:
+            is_loader = (node.level, node.module, alias.name) == (
+                0,
+                "importlib",
+                "import_module",
+            )
+            yield alias.asname or alias.name, "function" if is_loader else None
+
+
+def _shadow(node: ast.AST) -> str | None:
+    """Return a local name that could hide a loader, such as a pattern capture."""
+    match node:
+        case ast.Name(id=name, ctx=ast.Store() | ast.Del()):
+            return name
+        case (
+            ast.FunctionDef()
+            | ast.AsyncFunctionDef()
+            | ast.ClassDef()
+            | ast.TypeVar()
+            | ast.TypeVarTuple()
+            | ast.ParamSpec()
+        ):
+            return node.name
+        case ast.MatchAs() | ast.MatchStar() | ast.ExceptHandler():
+            return node.name
+        case ast.MatchMapping():
+            return node.rest
+        case ast.arg():
+            return node.arg
+        case _:
+            return None
+
+
+def _outer_expressions(node: ast.AST) -> cabc.Iterator[ast.AST]:
+    """Visit defaults, bases and decorators in the enclosing namespace."""
+    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+        yield from node.args.defaults
+        yield from (arg for arg in node.args.kw_defaults if arg is not None)
+    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        yield from node.decorator_list
+    if isinstance(node, ast.ClassDef):
+        yield from node.bases
+        yield from node.keywords
+
+
+def _nodes(scope: _Scope) -> cabc.Iterator[ast.AST]:
+    """Yield names, calls and child scopes without entering nested bodies."""
+    if isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
+        yield from (
+            arg for arg in ast.iter_child_nodes(scope.args) if isinstance(arg, ast.arg)
+        )
+    if not isinstance(scope, ast.Module):
+        yield from scope.type_params
+    pending: list[ast.AST] = list(scope.body)
+    while pending:
+        node = pending.pop()
+        yield node
+        if isinstance(
+            node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda
+        ):
+            pending.extend(_outer_expressions(node))
+        elif not isinstance(
+            node, ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
+        ):
+            pending.extend(ast.iter_child_nodes(node))
+
+
+def _definitions(
+    node: ast.AST, direct: set[ast.stmt]
+) -> cabc.Iterator[tuple[str, _Binding | None]]:
+    """Treat conditional imports as shadows even if they name importlib."""
+    if isinstance(node, ast.Import | ast.ImportFrom):
+        position = (node.lineno, node.col_offset)
+        for name, kind in _imports(node):
+            binding = _Binding(kind, position) if kind and node in direct else None
+            yield name, binding
+    elif (name := _shadow(node)) is not None:
+        yield name, None
+
+
+def _bindings(nodes: list[ast.AST], body: list[ast.stmt]) -> _Bindings:
+    """Exclude multiply defined names regardless of traversal order."""
+    direct = set(body)
+    bindings: _Bindings = {}
+    for node in nodes:
+        for name, binding in _definitions(node, direct):
+            bindings[name] = None if name in bindings else binding
+    return bindings
+
+
+def _name_argument(call: ast.Call) -> ast.expr | None:
+    """Match the two import_module parameters without expanding arguments."""
+    match call.args, call.keywords:
+        case [name], [] | [ast.keyword(arg="package")]:
+            return name
+        case [name, package], [] if not isinstance(package, ast.Starred):
+            return name
+        case [], [ast.keyword(arg="name", value=name)]:
+            return name
+        case [], [ast.keyword(arg="name", value=name), ast.keyword(arg="package")]:
+            return name
+        case [], [ast.keyword(arg="package"), ast.keyword(arg="name", value=name)]:
+            return name
+        case _:
+            return None
+
+
+def _target(call: ast.Call) -> str | None:
+    """Accept only absolute dotted identifiers in a literal string."""
+    match _name_argument(call):
+        case ast.Constant(value=str() as value) if all(
+            map(str.isidentifier, value.split("."))
+        ):
+            return value
+        case _:
+            return None
+
+
+def _loader(func: ast.expr) -> tuple[str, _Loader] | None:
+    """Recognize a bare function alias or a module alias with import_module."""
+    match func:
+        case ast.Name(id=name):
+            return name, "function"
+        case ast.Attribute(value=ast.Name(id=name), attr="import_module"):
+            return name, "module"
+        case _:
+            return None
+
+
+def _resolve(call: ast.Call, bindings: _Bindings) -> LiteralImport | None:
+    """Resolve a call only when the loader precedes it in the source."""
+    loader = _loader(call.func)
+    if loader is None:
+        return None
+    name, kind = loader
+    binding = bindings.get(name)
+    position = (call.lineno, call.col_offset)
+    if not binding or not binding.precedes(kind, position):
+        return None
+    target = _target(call)
+    return LiteralImport(target, *position) if target else None
+
+
+def _uncertain(tree: ast.Module) -> set[str]:
+    """Account for writes across scopes without simulating execution."""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        match node:
+            case ast.Global() | ast.Nonlocal():
+                names.update(node.names)
+            # Assignment expressions can escape comprehension scope.
+            case ast.NamedExpr(target=ast.Name(id=name)):
+                names.add(name)
+            case ast.Attribute(
+                value=ast.Name(id=name),
+                attr="import_module",
+                ctx=ast.Store() | ast.Del(),
+            ):
+                names.add(name)
+    return names
+
+
+def collect_literal_imports(tree: ast.Module) -> list[LiteralImport]:
+    """Find supported absolute importlib dependencies in parsed source.
+
+    For example, a call through an imported alias of ``import_module``
+    contributes a dependency at the call site without exporting the target.
+    """
+    results: list[LiteralImport] = []
+    ambiguous = _uncertain(tree)
+
+    def scan(scope: _Scope, inherited: _Bindings) -> None:
+        """Index this scope before resolving its calls and child scopes."""
+        nodes = list(_nodes(scope))
+        local = _bindings(nodes, scope.body)
+        if "*" in local:
+            return
+        visible = inherited | local
+        for name in ambiguous:
+            visible.pop(name, None)
+        # Methods and nested classes cannot close over a class namespace.
+        enclosing = inherited if isinstance(scope, ast.ClassDef) else visible
+        for node in nodes:
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                scan(node, enclosing)
+            elif isinstance(node, ast.Call) and (edge := _resolve(node, visible)):
+                results.append(edge)
+
+    scan(tree, {})
+    return results

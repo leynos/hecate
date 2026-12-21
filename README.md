@@ -95,6 +95,10 @@ Hecate expands `__init__.py` re-exports, including statically resolvable star
 exports. A forbidden adapter import remains visible even when it is hidden
 behind a package barrel.
 
+Set `check_literal_imports = true` in `[tool.hecate]` to check calls such as
+`importlib.import_module("sample.adapters.db")`. See the
+[supported bindings and limits](docs/users-guide.md#literal-dynamic-imports).
+
 ## Validation
 
 The local validation gates are:

@@ -19,13 +19,15 @@ ignores, and reusable tests.
 
 The checker must parse `import x` and `from x import y`, resolve relative
 imports, expand statically visible `__init__.py` re-exports, and classify
-imports against TOML policy. It does not execute imports or perform semantic
-inference.
+imports against TOML policy. It does not execute imports or perform general
+semantic inference. An opt-in syntax check can recognize a small set of literal
+`importlib.import_module` calls when their binding is unambiguous.
 
 ## Decision drivers
 
 - Keep v1 small enough to audit and maintain internally.
 - Avoid runtime import loading and dynamic execution.
+- Keep literal import-call checking opt-in and conservative.
 - Keep policy semantics independent of the parsing engine.
 - Support deterministic diagnostics suitable for CI snapshots.
 - Leave room for Astroid or another engine behind an interface later.
@@ -34,7 +36,7 @@ inference.
 
 | Option        | Strengths                                                                                   | Weaknesses                                                                           | Outcome                             |
 | ------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------- |
-| stdlib `ast`  | No parser dependency; stable syntax tree for import statements; enough for v1 requirements. | No semantic inference; cannot resolve dynamic imports.                               | Accepted for v1.                    |
+| stdlib `ast`  | No parser dependency; stable syntax tree for import statements; enough for v1 requirements. | No semantic inference; cannot resolve computed imports.                              | Accepted for v1.                    |
 | Astroid       | Offers inference and richer Python object modelling.                                        | Adds dependency and false-confidence risk before projects prove inference is needed. | Deferred.                           |
 | Semgrep       | Strong local syntax-rule engine and useful for non-graph checks.                            | Not the core import graph engine; policy and re-export handling remain custom work.  | Out of scope for v1 graph checking. |
 | Import Linter | Mature architecture-linting concepts such as forbidden and layered contracts.               | Hecate needs df12-specific TOML shape, re-export semantics, and migration path.      | Borrow concepts, not dependency.    |
@@ -127,14 +129,24 @@ _Figure 1: Import edge evaluation from statement collection to policy outcome._
   - Keep project policy in TOML rather than Python code.
 - Non-goals:
   - Execute imports through `importlib`.
-  - Infer dynamic imports or runtime aliasing.
+  - Infer computed dynamic imports or runtime aliasing.
   - Add Semgrep or Astroid as v1 dependencies.
   - Rewrite imports automatically.
   - Support non-Python languages.
 
 ## Known risks and limitations
 
-- Dynamic imports are invisible to v1.
+- Literal import-call checking is disabled by default. With
+  `check_literal_imports = true`, Hecate recognizes calls to
+  `importlib.import_module` through an unshadowed `import importlib`,
+  `import importlib as loader`, or `from importlib import import_module` alias.
+  The argument must be a non-empty absolute dotted string literal. A recognized
+  call creates the same import edge as a direct import at the call's source
+  line, but it does not add a namespace export. Reassigned or conditional
+  bindings, relative names, and computed names remain outside the check. The
+  CLI can override the TOML setting with `--check-literal-imports` or
+  `--no-check-literal-imports`.
+- Computed dynamic imports remain invisible to static analysis.
 - Non-literal `__all__` falls back to the default public-name rule instead of
   evaluating code. Explicit imports are unaffected, because `__all__` does not
   govern them. The evaluator reads plain and augmented assignments of literal

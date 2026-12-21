@@ -1,0 +1,189 @@
+"""Check statically knowable importlib edges and ambiguous lexical scopes."""
+
+import ast
+from pathlib import Path
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from hecate.config import ConfigError, ConfigOverrides, load_config
+from hecate.imports import DirectImport, collect_import_statements
+from hecate.literal_imports import LiteralImport, collect_literal_imports
+
+
+@pytest.mark.parametrize(
+    ("source", "targets"),
+    [
+        ('import importlib\nimportlib.import_module("pkg.adapter")', ("pkg.adapter",)),
+        (
+            'import importlib as loader\nloader.import_module("pkg.adapter")',
+            ("pkg.adapter",),
+        ),
+        (
+            'from importlib import import_module as load\nload("pkg.adapter")',
+            ("pkg.adapter",),
+        ),
+        (
+            (
+                "import importlib\n"
+                "def later():\n"
+                '    importlib.import_module("pkg.adapter")'
+            ),
+            ("pkg.adapter",),
+        ),
+        (
+            (
+                "import importlib\n"
+                "importlib = object()\n"
+                'importlib.import_module("pkg.adapter")'
+            ),
+            (),
+        ),
+        (
+            (
+                "import importlib\n"
+                "def later():\n"
+                '    importlib.import_module("pkg.adapter")\n'
+                "    importlib = object()"
+            ),
+            (),
+        ),
+        (
+            (
+                "import importlib\n"
+                "class X:\n"
+                "    importlib = object()\n"
+                "    def later(self):\n"
+                '        importlib.import_module("pkg.adapter")'
+            ),
+            ("pkg.adapter",),
+        ),
+        (
+            (
+                "import importlib\n"
+                '[(lambda importlib: importlib.import_module("pkg.adapter"))(1)]'
+            ),
+            (),
+        ),
+        ("import importlib\nimportlib.import_module(name)", ()),
+        (
+            (
+                "import importlib; "
+                'importlib.import_module(name="pkg.adapter"); import pkg.last'
+            ),
+            ("pkg.adapter", "pkg.last"),
+        ),
+        ('import importlib\nimportlib.import_module("pkg.adapter", name="other")', ()),
+        ('import importlib\nimportlib.import_module("pkg.adapter", **kwargs)', ()),
+        (
+            (
+                "if condition:\n"
+                '    import importlib\nimportlib.import_module("pkg.adapter")'
+            ),
+            (),
+        ),
+        (
+            (
+                "import importlib\n"
+                'importlib.import_module = fake\nimportlib.import_module("pkg.adapter")'
+            ),
+            (),
+        ),
+        (
+            (
+                "import importlib\n"
+                '[importlib.import_module("pkg.adapter") for importlib in loaders]'
+            ),
+            (),
+        ),
+        (
+            (
+                "def f():\n"
+                "    from importlib import import_module\n"
+                '    return import_module("pkg.adapter")'
+            ),
+            ("pkg.adapter",),
+        ),
+        (
+            (
+                "import importlib\n"
+                'async def f(importlib):\n    importlib.import_module("pkg.adapter")'
+            ),
+            (),
+        ),
+        ('import importlib\nimportlib.import_module(".relative")', ()),
+        (
+            (
+                "import importlib\n"
+                "from unknown import *\n"
+                'importlib.import_module("pkg.adapter")'
+            ),
+            (),
+        ),
+        (
+            (
+                "import importlib\n"
+                "match value:\n"
+                '    case {"x": importlib}:\n'
+                '        importlib.import_module("pkg.adapter")'
+            ),
+            (),
+        ),
+    ],
+)
+def test_literal_binding_evidence(
+    tmp_path: Path, source: str, targets: tuple[str, ...]
+) -> None:
+    """Only unambiguous absolute literals become dependency edges."""
+    source_path = tmp_path / "literal_fixture.py"
+    source_path.write_text(source, encoding="utf-8")
+    calls = collect_import_statements(
+        source_path, module="pkg.policy", check_literal_imports=True
+    )
+    assert (
+        tuple(
+            item.module
+            for item in calls
+            if isinstance(item, DirectImport) and item.module.startswith("pkg.")
+        )
+        == targets
+    ), source
+
+
+def test_invalid_literal_switch_rejected_with_cli_override(tmp_path: Path) -> None:
+    """An override cannot conceal a malformed TOML switch."""
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    config = tmp_path / "architecture.toml"
+    config.write_text(
+        '[tool.hecate]\nroot_packages = ["pkg"]\ncheck_literal_imports = "yes"\n'
+        "[[tool.hecate.groups]]\n"
+        'name = "policy"\nprefixes = ["pkg"]\nallowed = ["policy"]\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError, match="check_literal_imports"):
+        load_config(config, ConfigOverrides(check_literal_imports=True))
+
+
+@given(
+    suffix=st.text(alphabet="abcdef0123456789_", min_size=1, max_size=12),
+    parts=st.lists(
+        st.sampled_from(["adapter", "data", "io", "_local"]), min_size=1, max_size=4
+    ),
+)
+def test_loader_alias_is_local_to_its_scope(suffix: str, parts: list[str]) -> None:
+    """An argument shadows the loader only inside the function declaring it."""
+    alias = f"load_{suffix}"
+    target = ".".join(parts)
+    tree = ast.parse(
+        f"from importlib import import_module as {alias}\n"
+        f"def shadowed({alias}):\n"
+        f"    return {alias}({target!r})\n"
+        "def visible():\n"
+        f"    return {alias}({target!r})\n"
+    )
+    assert collect_literal_imports(tree) == [LiteralImport(target, 5, 11)], (
+        "Only the call inside visible resolves to the loader."
+    )

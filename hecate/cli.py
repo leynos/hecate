@@ -40,6 +40,7 @@ class _SourceArgs:
     root: Path | None = None
     include_external_packages: bool | None = None
     strict: bool | None = None
+    check_literal_imports: bool | None = None
 
 
 @cyclopts.Parameter(name="*")
@@ -153,6 +154,7 @@ def check(
                 package=src.package,
                 root=src.root,
                 include_external_packages=src.include_external_packages,
+                check_literal_imports=src.check_literal_imports,
                 strict=src.strict,
                 show_ignored=out.show_ignored,
                 show_coverage=out.show_coverage,
