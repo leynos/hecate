@@ -495,8 +495,11 @@ limit rather than as a new bug.
   is unambiguous. A recognized call is evaluated as an ordinary import at the
   call's line, without adding a namespace export. Reassigned or conditionally
   bound aliases, relative names, computed names and `__import__` calls remain
-  outside the check. The option is disabled by default. The CLI can override it
-  with `--check-literal-imports` and `--no-check-literal-imports`.
+  outside the check. The scanner skips function annotations, lambda bodies and
+  comprehensions. A write to `import_module` through a known module alias
+  invalidates all loader aliases in that file. The option is disabled by
+  default. The CLI can override it with `--check-literal-imports` and
+  `--no-check-literal-imports`.
 - **Non-literal `__all__` is unknowable.** The wildcard selection falls back to
   the public-name rule. Explicit imports are unaffected, because `__all__` does
   not govern them.

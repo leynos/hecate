@@ -187,3 +187,34 @@ def test_loader_alias_is_local_to_its_scope(suffix: str, parts: list[str]) -> No
     assert collect_literal_imports(tree) == [LiteralImport(target, 5, 11)], (
         "Only the call inside visible resolves to the loader."
     )
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    ["other.import_module = fake", "del other.import_module"],
+)
+def test_mutation_affects_all_importlib_aliases(mutation: str) -> None:
+    """An attribute write changes the shared module even through another alias."""
+    tree = ast.parse(
+        "import importlib as loader\n"
+        "import importlib as other\n"
+        f"{mutation}\n"
+        "from importlib import import_module as load\n"
+        'loader.import_module("pkg.adapter")\n'
+        'load("pkg.adapter")\n'
+    )
+    assert not collect_literal_imports(tree), "Neither loader is reliable."
+
+
+def test_function_annotations_are_outside_the_scan() -> None:
+    """Deferred annotation scopes remain separate from defaults and bodies."""
+    tree = ast.parse(
+        "import importlib as lib\n"
+        'def f(arg: lib.import_module("pkg.arg") = lib.import_module("pkg.default"))'
+        ' -> lib.import_module("pkg.result"):\n'
+        '    return lib.import_module("pkg.body")\n'
+    )
+    assert {edge.target for edge in collect_literal_imports(tree)} == {
+        "pkg.default",
+        "pkg.body",
+    }, "Scan only the default and body."

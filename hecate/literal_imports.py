@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import dataclasses as dc
+import itertools
 import typing as typ
 
 if typ.TYPE_CHECKING:
@@ -194,9 +195,22 @@ def _resolve(call: ast.Call, bindings: _Bindings) -> LiteralImport | None:
     return LiteralImport(target, *position) if target else None
 
 
+def _loader_aliases(tree: ast.Module) -> dict[_Loader, set[str]]:
+    """Group loader spellings that may share a mutated importlib module."""
+    aliases: dict[_Loader, set[str]] = {"module": set(), "function": set()}
+    imports = (
+        node for node in ast.walk(tree) if isinstance(node, ast.Import | ast.ImportFrom)
+    )
+    for name, kind in itertools.chain.from_iterable(map(_imports, imports)):
+        if kind is not None:
+            aliases[kind].add(name)
+    return aliases
+
+
 def _uncertain(tree: ast.Module) -> set[str]:
     """Account for writes across scopes without simulating execution."""
     names: set[str] = set()
+    writes: set[str] = set()
     for node in ast.walk(tree):
         match node:
             case ast.Global() | ast.Nonlocal():
@@ -209,7 +223,11 @@ def _uncertain(tree: ast.Module) -> set[str]:
                 attr="import_module",
                 ctx=ast.Store() | ast.Del(),
             ):
-                names.add(name)
+                writes.add(name)
+    if writes:
+        aliases = _loader_aliases(tree)
+        if writes & aliases["module"]:
+            names.update(aliases["module"], aliases["function"])
     return names
 
 

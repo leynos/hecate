@@ -96,10 +96,14 @@ followed by a call to the module's `import_module` function. Use an absolute
 name with identifier components and a literal string as the first positional
 argument or the `name` keyword. The binding must precede the call and be
 unconditional and unique in its scope. Hecate skips shadowed or ambiguous
-bindings, lambda bodies and comprehensions. Star imports make the affected
-scope uncertain. A `global` or `nonlocal` declaration, assignment expression or
-explicit write to `loader.import_module` excludes the affected name throughout
-the file. Hecate cannot detect arbitrary runtime replacement of a loader.
+bindings, lambda bodies, comprehensions and function parameter and return
+annotations. It checks decorators and argument defaults in the enclosing scope.
+Star imports make the affected scope uncertain.
+
+A `global` or `nonlocal` declaration or assignment expression excludes the
+affected name throughout the file. Assigning to or deleting `import_module`
+through a known module alias makes every loader alias in the file uncertain.
+Hecate cannot detect arbitrary runtime replacement of a loader.
 
 The command-line flags `--check-literal-imports` and
 `--no-check-literal-imports` override the TOML value for one run. Computed
