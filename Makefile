@@ -72,7 +72,7 @@ all: build check-fmt lint typecheck test spelling test-workflow-contracts
 build: ## Build virtual-env and install deps
 	$(UV_ENV) $(UV_GATE) prepare --group dev
 
-build-release: ## Build artefacts (sdist & wheel)
+build-release: build ## Build artefacts (sdist & wheel)
 	$(UV_ENV) $(UV_GATE) run -- uv build --out-dir dist
 
 clean: ## Remove build artifacts
