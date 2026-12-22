@@ -105,6 +105,20 @@ def _emit_check_output(
     print(output, end="")
 
 
+def _report_unmatched_ignores(
+    result: ArchitectureCheckResult, out: _OutputArgs, *, policy: ArchitecturePolicy
+) -> None:
+    """Name each unused exception, and any assertion that failed with it.
+
+    An exception that only an assertion exercises counts as unmatched, so this
+    path must not hide the assertion it affects.
+    """
+    for unmatched_ignore in result.unmatched_ignores:
+        print(f"hecate: unmatched ignore {unmatched_ignore}", file=sys.stderr)
+    if any(item.is_failure for item in result.assertions):
+        _emit_check_output(result, out, policy=policy, passed=False)
+
+
 @app.command
 def check(
     src: _SourceArgs = _DEFAULT_SOURCE_ARGS,
@@ -167,12 +181,7 @@ def check(
         print(f"hecate: {error}", file=sys.stderr)
         return 2
     if out.fail_on_unmatched_ignore and result.unmatched_ignores:
-        for unmatched_ignore in result.unmatched_ignores:
-            print(f"hecate: unmatched ignore {unmatched_ignore}", file=sys.stderr)
-        # An exception that only an assertion exercises is unmatched, so this
-        # path must not hide the assertion it affects.
-        if any(item.is_failure for item in result.assertions):
-            _emit_check_output(result, out, policy=hecate_config.policy, passed=False)
+        _report_unmatched_ignores(result, out, policy=hecate_config.policy)
         return 2
     # The outcome is decided before rendering so the output can never show a
     # pass notice for a run that exits non-zero. Warnings are still rendered,
