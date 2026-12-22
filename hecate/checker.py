@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses as dc
 
+from .assertions import AssertionResult, evaluate_assertions
 from .classification import CheckContext, Edge, classify_origin
 from .config import HecateConfig
 from .diagnostics import (
@@ -13,16 +14,15 @@ from .diagnostics import (
     IgnoredImportDiagnostic,
     UnclassifiedModuleDiagnostic,
 )
+from .expansion import expand_statement
 from .imports import (
     DiscoveredModule,
-    FromImport,
-    ImportStatement,
     collect_import_statements,
     discover_modules,
 )
 from .module_coverage import collect_unclassified_modules
 from .namespaces import analyse_namespaces
-from .origins import Resolution, build_origin_index
+from .origins import build_origin_index
 from .policy import ArchitecturePolicy
 
 
@@ -36,6 +36,7 @@ class ArchitectureCheckResult:
     unmatched_ignores: tuple[str, ...] = ()
     unclassified_modules: tuple[UnclassifiedModuleDiagnostic, ...] = ()
     warnings: tuple[ArchitectureWarning, ...] = ()
+    assertions: tuple[AssertionResult, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -46,9 +47,10 @@ class ArchitectureCheckResult:
         under strict mode. Unclassified-module diagnostics fail it the same
         way, so a warning-only run stays green, and warning-level edges never
         fail here: they are tolerated by policy, and only
-        ``--fail-on-warnings`` acts on them.
+        ``--fail-on-warnings`` acts on them. A policy assertion whose decision
+        differs from its expectation always fails.
         """
-        failures = (self.coverage, self.unclassified_modules)
+        failures = (self.coverage, self.unclassified_modules, self.assertions)
         return not self.violations and not any(
             diagnostic.is_failure
             for diagnostics in failures
@@ -91,6 +93,7 @@ def check_architecture(config: HecateConfig) -> ArchitectureCheckResult:
             sorted(ctx.unclassified.values(), key=lambda item: item.identity())
         ),
         warnings=tuple(sorted(ctx.warnings.values(), key=lambda item: item.identity())),
+        assertions=evaluate_assertions(config, ctx.origins),
     )
 
 
@@ -105,101 +108,10 @@ def _collect_package_edges(
             check_literal_imports=ctx.policy.check_literal_imports,
         )
         for statement in statements:
-            _evaluate_statement(statement, ctx=ctx)
-
-
-def _evaluate_statement(statement: ImportStatement, *, ctx: CheckContext) -> None:
-    """Evaluate one import statement, expanding wildcards where knowable.
-
-    A ``from target import name`` statement yields two edges: the target module
-    and the symbol reached through it. When the target is unresolvable the
-    symbol cannot be reached either, so both edges would report one broken
-    import twice. The symbol edge is skipped only when it is unresolved for
-    that same reason: a symbol that *does* resolve despite its parent is a real
-    dependency, and dropping it would reintroduce the false negatives this
-    change exists to remove.
-    """
-    target_unresolved = _target_unresolved_internal(statement, ctx=ctx)
-    if isinstance(statement, FromImport):
-        _record_edge(statement, imported=statement.target, ctx=ctx)
-    if not any(name == "*" for name in _names_for(statement)):
-        # Named and direct imports contribute their own module edges.
-        for imported in _named_targets(statement):
-            if target_unresolved and _unresolved_internal(imported, ctx=ctx):
-                continue
-            _record_edge(statement, imported=imported, ctx=ctx)
-        return
-    _evaluate_wildcard(statement, ctx=ctx)
-
-
-def _target_unresolved_internal(
-    statement: ImportStatement, *, ctx: CheckContext
-) -> bool:
-    """Return whether a ``from`` statement's target is internally unresolvable."""
-    if not isinstance(statement, FromImport):
-        return False
-    return _unresolved_internal(statement.target, ctx=ctx)
-
-
-def _unresolved_internal(imported: str, *, ctx: CheckContext) -> bool:
-    """Return whether ``imported`` names no known internal module."""
-    return ctx.origins.resolve(imported) is Resolution.UNRESOLVED_INTERNAL
-
-
-def _evaluate_wildcard(statement: ImportStatement, *, ctx: CheckContext) -> None:
-    """Evaluate a wildcard import using Python's wildcard semantics.
-
-    Statically knowable exports are expanded into concrete symbol edges. The
-    package-level edge was already recorded by :func:`_evaluate_statement`,
-    which is what reports an unresolvable export set rather than silently
-    approximating it away. Python does not allow naming further imports beside
-    a ``*``, so no per-name edges belong here.
-    """
-    target = _wildcard_target(statement)
-    if target is None:
-        return
-    if ctx.origins.resolve(target) is not Resolution.RESOLVED:
-        return
-    exports = ctx.origins.wildcard_exports(target)
-    if not exports:
-        # A statically empty selection binds nothing; ``__all__ = []`` is a
-        # legitimate, fully-understood declaration.
-        return
-    for imported in exports:
-        _record_edge(statement, imported=imported, ctx=ctx)
-
-
-def _names_for(statement: ImportStatement) -> tuple[str, ...]:
-    """Return the names listed by a ``from`` import, or ``()`` for a plain import."""
-    return statement.names if isinstance(statement, FromImport) else ()
-
-
-def _named_targets(statement: ImportStatement) -> tuple[str, ...]:
-    """Return the dotted targets a statement imports by name."""
-    if isinstance(statement, FromImport):
-        return tuple(
-            f"{statement.target}.{name}" for name in statement.names if name != "*"
-        )
-    return (statement.module,)
-
-
-def _wildcard_target(statement: ImportStatement) -> str | None:
-    """Return the target of a ``from ... import *`` statement, else None."""
-    if isinstance(statement, FromImport) and "*" in statement.names:
-        return statement.target
-    return None
-
-
-def _record_edge(
-    statement: ImportStatement, *, imported: str, ctx: CheckContext
-) -> None:
-    """Resolve an import target and classify each origin it could reach.
-
-    Every path records exactly one outcome per origin, so an absent diagnostic
-    always means the edge was permitted rather than merely unexamined.
-    """
-    for origin in ctx.origins.origins_for(imported):
-        classify_origin(Edge.from_statement(statement, imported=origin), ctx=ctx)
+            for origin in expand_statement(statement, origins=ctx.origins):
+                classify_origin(
+                    Edge.from_statement(statement, imported=origin), ctx=ctx
+                )
 
 
 def _find_unmatched_ignores(

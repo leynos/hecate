@@ -56,8 +56,9 @@ HEC001 (warning): sample.application.service:1 imports warning-level module samp
 Exit code `0` means the package passed, including runs whose only findings are
 warnings. Exit code `1` means Hecate found architecture violations, a finding
 at error severity such as an unclassified module under
-`unclassified_modules = "error"`, or the run passed `--fail-on-warnings` and
-found warning-level edges. Exit code `2` means configuration, command-line
+`unclassified_modules = "error"`, a failed
+[policy assertion](#policy-assertions), or the run passed `--fail-on-warnings`
+and found warning-level edges. Exit code `2` means configuration, command-line
 input, or package-root validation failed. `2` also covers a scanned source file
 that Hecate could not read or parse: the file and the reason are reported on
 standard error, so a broken checkout is never mistaken for an architecture
@@ -118,6 +119,133 @@ The command-line flags `--check-literal-imports` and
 `--no-check-literal-imports` override the TOML value for one run. Computed
 names, relative names and `__import__` remain outside this check. The check
 reads syntax and never calls the imported module.
+
+## Policy assertions
+
+A group can permit a dependency long before any module imports it. Policy
+assertions test the configuration itself. Each one names a source and a target
+and states the decision the project relies on. Hecate evaluates the pair
+through the same rules as a real import, whether or not that import exists.
+
+Keep the expectations narrow and separate from the group definitions. Add them
+to the file that holds the policy.
+
+<!-- tested-example: policy-assertions-toml -->
+```toml
+[tool.hecate]
+root_packages = ["sample"]
+
+[[tool.hecate.groups]]
+name = "composition_root"
+prefixes = ["sample.config"]
+allowed = ["composition_root", "adapter", "application"]
+
+[[tool.hecate.groups]]
+name = "application"
+prefixes = ["sample.application"]
+allowed = ["application"]
+
+[[tool.hecate.groups]]
+name = "adapter"
+prefixes = ["sample.adapters"]
+allowed = ["adapter"]
+
+[[tool.hecate.assertions]]
+name = "Services stay independent of storage"
+source = "sample.application.service"
+target = "sample.adapters.outbound.db"
+expect = "forbidden"
+
+[[tool.hecate.assertions]]
+name = "The composition root wires storage"
+source = "sample.config"
+target = "sample.adapters.outbound.db"
+expect = "allowed"
+```
+
+Suppose a later edit adds `"adapter"` to the application group. No import has
+changed, but the first assertion fails and the command exits with code `1`.
+Hecate prints one line, wrapped here to fit the page.
+
+<!-- tested-example: policy-assertions-output -->
+```plaintext
+HEC003: assertion 'Services stay independent of storage' failed
+  (architecture.toml: tool.hecate.assertions[0]):
+  sample.application.service -> sample.adapters.outbound.db
+  expected forbidden, got allowed (application -> adapter)
+  from tool.hecate.groups[1].allowed[1]: group 'application' allows 'adapter'
+```
+
+The line gives the assertion and its location, the evaluated pair, the expected
+and actual decisions, the matched groups and the entry responsible. Locations
+use zero-based positions within each TOML array.
+
+### Assertion outcomes
+
+`expect` accepts any outcome except `unmatched`. An assertion passes only when
+the actual outcome is identical, so a weaker outcome never satisfies a
+prohibition.
+
+| Outcome     | Meaning                                                                            |
+| ----------- | ---------------------------------------------------------------------------------- |
+| `allowed`   | The source group lists the target group in `allowed`.                              |
+| `warned`    | The source group lists the target group in `warn`.                                 |
+| `forbidden` | Both endpoints match groups, and nothing permits or excuses the dependency.        |
+| `ignored`   | An `ignore_imports` entry excuses a dependency that is not allowed.                |
+| `unchecked` | An endpoint matches no group, or the policy takes no position on an external name. |
+| `unmatched` | A selector names nothing in the scanned packages. This always fails.               |
+
+A group has no implicit access to its own members. Same-group imports are
+allowed only when the group lists itself. As for real imports, the first group
+with a matching prefix classifies each endpoint.
+
+### Assertion selectors
+
+`source` must be the exact dotted name of a scanned module or package. `target`
+can be a scanned module, a symbol that a scanned module binds, or an external
+name such as `falcon`. External packages do not need to be installed. Neither
+key accepts patterns. A renamed or deleted internal module makes its assertion
+fail as `unmatched`, so an expectation cannot outlive the code it describes.
+
+External targets follow `include_external_packages`. A prohibition on `falcon`
+reports `unchecked` unless that option is enabled and a group claims the
+prefix, because Hecate would not report the real import either. Strict mode
+changes how a real gap affects the exit code. It does not turn an `unchecked`
+assertion into a `forbidden` one.
+
+A symbol can depend on several modules through re-exports. The outcome is the
+first of `forbidden`, `unchecked`, `warned`, `ignored` and `allowed` that
+applies to any of them, and the diagnostic names the module concerned.
+
+### Assertions in CI and JSON
+
+`hecate check` evaluates assertions on every run. Run it on each pull request
+so that a configuration-only change is tested at the proposed head.
+
+<!-- tested-example: policy-assertions-ci -->
+```yaml
+on: pull_request
+jobs:
+  architecture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: astral-sh/setup-uv@v7
+      - run: uvx --python 3.14 --from hecate-enforce hecate check --config architecture.toml
+```
+
+JSON output gains an `assertions` array when the policy declares any. It lists
+passing and failing assertions in declared order with `assertion`, `source`,
+`target`, `evaluated_target`, `expected`, `actual`, `passed`, `source_group`,
+`target_group`, `responsible` and the configuration locations. Each record has
+`rule_id` set to `HEC003`, so a policy with assertions cannot also use that
+identifier as its `default_rule_id`. Projects without assertions keep their
+existing output.
+
+An assertion does not count as a use of an `ignore_imports` entry. The entry
+still needs a real import to satisfy `--fail-on-unmatched-ignore`.
 
 ## Import outcome states
 

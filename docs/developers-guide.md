@@ -20,6 +20,8 @@ analysis can and cannot know.
   limitations.
 - [ADR 0006](adrs/adr-0006-literal-importlib-imports.md) records the opt-in
   check for unambiguous literal `importlib.import_module` calls.
+- [ADR 0007](adrs/adr-0007-policy-assertions.md) records how named assertions
+  test policy decisions without a source import.
 - [ADR 0005: four-tier Python commit-gate linting](
   adrs/adr-0005-four-tier-python-linting.md) records the lint tiers and the
   Skylos dead-code gate.
@@ -59,7 +61,7 @@ parser without changing the TOML policy schema:
 - **provenance**, which resolves a written import target to the modules that
   supply it (`origins.py`);
 - **policy**, which decides whether each resolved edge is allowed
-  (`policy.py`, `checker.py`).
+  (`policy.py`, `decisions.py`, `checker.py`).
 
 The engine choice, and the reasoning behind it, belongs to
 [ADR 001](adrs/adr-0001-stdlib-ast-import-engine.md).
@@ -220,12 +222,27 @@ flowchart LR
 _Figure 2: Ordered prefix validation from group order to rejection or
 acceptance._
 
-`classification.py` owns the per-edge decision, so the precedence order below
-is readable without following the filesystem walk that produced the edge. It
-holds the accumulator (`CheckContext`), the edge under evaluation (`Edge`), and
-`classify_origin`, which every resolved origin passes through exactly once.
-`checker.py` keeps the walk, the per-statement expansion of wildcards, and the
+`decisions.py` owns the per-edge decision. `decide_edge` takes an importer and
+a resolved target, returns a `Decision`, and records nothing, so the precedence
+order below is readable without following the walk that produced the edge.
+`classification.py` holds the accumulator (`CheckContext`), the edge under
+evaluation (`Edge`), and `classify_origin`, which every resolved origin passes
+through exactly once to turn its decision into a diagnostic. `expansion.py`
+lists the origins a written import reaches. `checker.py` keeps the walk and the
 assembly of the result.
+
+### Policy assertions
+
+`assertions.py` evaluates each `[[tool.hecate.assertions]]` table against the
+same `expand_from` and `decide_edge` functions that real imports use. It
+bypasses `classify_origin`, so a hypothetical edge adds no violation, coverage
+entry or matched ignore. `config_assertions.py` parses the tables.
+
+A target can reach several origins through re-exports. `_PRECEDENCE` selects
+the decision that speaks for all of them. `UNMATCHED` stays outside
+`EXPECTABLE_OUTCOMES`, so a configuration can never accept a stale selector.
+`tests/test_assertion_parity.py` writes every asserted pair as a real import
+and compares the two verdicts. Extend it when a policy rule adds an outcome.
 
 ### The stdlib `ast` import-analysis engine
 
@@ -341,7 +358,7 @@ over them). The observable behaviour is documented in the
 ### Decision order for one import edge
 
 An import statement is expanded into edges before policy sees it.
-`_evaluate_statement` in `checker.py` fixes that expansion:
+`expand_statement` in `expansion.py` fixes that expansion:
 
 1. A `FromImport` first contributes an edge for its written target, which is
    what reports an export set Hecate could not resolve.
@@ -355,9 +372,9 @@ An import statement is expanded into edges before policy sees it.
    would report one broken import twice. A symbol that resolves despite its
    parent is still reported, because it is a real dependency.
 
-Each expanded origin is then classified by `classify_origin` in
-`classification.py`, which fixes this decision order and applies the first
-match:
+Each expanded origin is then decided by `decide_edge` in `decisions.py`, which
+fixes this decision order and applies the first match. `classify_origin` in
+`classification.py` records the outcome:
 
 1. Resolve the imported target, and look up the configured group for both the
    importer and the imported module.
@@ -424,16 +441,17 @@ byte-identical output.
 ### Check outcome and exit codes
 
 `ArchitectureCheckResult.ok` is true only when there are no violations _and_ no
-coverage or unclassified-module diagnostic carries error severity. A green
-result therefore means no forbidden edge was found and no coverage failure
-occurred; it does not claim every edge was understood. Outside strict mode,
-unclassified and unresolved edges are warnings, so a non-strict run can pass
-while recording them. Under strict mode both become failures, with unresolved
-internal edges using the configured `unresolved_internal_severity`. An
-unclassified module fails only when `unclassified_modules = "error"`, so the
-`warn` mode keeps a run green; `ignore` records nothing at all. Warning-level
-edges never fail here: they are tolerated by policy, so `--fail-on-warnings` is
-the only thing that acts on them.
+coverage or unclassified-module diagnostic carries error severity _and_ every
+policy assertion received its expected outcome. A green result therefore means
+no forbidden edge was found and no coverage failure occurred; it does not claim
+every edge was understood. Outside strict mode, unclassified and unresolved
+edges are warnings, so a non-strict run can pass while recording them. Under
+strict mode both become failures, with unresolved internal edges using the
+configured `unresolved_internal_severity`. An unclassified module fails only
+when `unclassified_modules = "error"`, so the `warn` mode keeps a run green;
+`ignore` records nothing at all. Warning-level edges never fail here: they are
+tolerated by policy, so `--fail-on-warnings` is the only thing that acts on
+them.
 
 `ok` describes the architecture result, not the command outcome. `check`
 computes the exit-code decision in a local `passed`, which differs from `ok`
@@ -533,34 +551,39 @@ modules at the top.
 
 ### Module responsibilities
 
-| Module                 | Responsibility                                                        | Imports internally                                             |
-| ---------------------- | --------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `module_scope.py`      | Yield the statements that run at module scope, with nesting flags.    | none                                                           |
-| `source.py`            | Read and parse one scanned file, reporting `SourceError`.             | none                                                           |
-| `all_sequence.py`      | Evaluate a module's `__all__` sequence, or report it unknowable.      | `module_scope`                                                 |
-| `config_helpers.py`    | Internal TOML readers and validators, reporting `ConfigError`.        | `policy`                                                       |
-| `config_validation.py` | Apply policy validation rules and format their diagnostics.           | `config_helpers`, `policy`                                     |
-| `diagnostics.py`       | Hold the stable, ordered diagnostic dataclasses and their JSON forms. | `policy`                                                       |
-| `imports.py`           | Discover modules and collect dependencies.                            | `source`, `literal_imports`                                    |
-| `literal_imports.py`   | Identify literal calls through unambiguous bindings.                  | None                                                           |
-| `policy.py`            | Hold the validated group, allow-list, warn-list, and ignore model.    | `imports`                                                      |
-| `namespaces.py`        | Model bindings and wildcard exports per module.                       | `all_sequence`, `imports`, `module_scope`, `source`            |
-| `origins.py`           | Resolve an import target to the modules that supply it.               | `namespaces`                                                   |
-| `classification.py`    | Classify one resolved edge against the policy.                        | `diagnostics`, `origins`, `policy`                             |
-| `module_coverage.py`   | Report discovered modules that no configured group claims.            | `diagnostics`, `policy`                                        |
-| `config.py`            | Discover, parse, validate, and override the TOML configuration.       | `config_helpers`, `config_validation`, `diagnostics`, `policy` |
-| `output.py`            | Render text and JSON output.                                          | `checker`                                                      |
-| `checker.py`           | Orchestrate the traversal and assemble the result.                    | `classification` (see below)                                   |
-| `cli.py`               | Define the Cyclopts application and translate failures to exit codes. | `checker`, `config`, `imports`, `output`, `source`             |
-| `__init__.py`          | Publish the supported public API.                                     | `checker`, `cli`, `config`, `diagnostics`                      |
-| `__main__.py`          | Run the CLI under `python -m hecate`.                                 | `cli`                                                          |
+| Module                 | Responsibility                                                        | Imports internally                                                                  |
+| ---------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `module_scope.py`      | Yield the statements that run at module scope, with nesting flags.    | none                                                                                |
+| `source.py`            | Read and parse one scanned file, reporting `SourceError`.             | none                                                                                |
+| `all_sequence.py`      | Evaluate a module's `__all__` sequence, or report it unknowable.      | `module_scope`                                                                      |
+| `config_helpers.py`    | Internal TOML readers and validators, reporting `ConfigError`.        | `policy`                                                                            |
+| `config_validation.py` | Apply policy validation rules and format their diagnostics.           | `config_helpers`, `policy`                                                          |
+| `diagnostics.py`       | Hold the stable, ordered diagnostic dataclasses and their JSON forms. | `policy`                                                                            |
+| `imports.py`           | Discover modules and collect dependencies.                            | `source`, `literal_imports`                                                         |
+| `literal_imports.py`   | Identify literal calls through unambiguous bindings.                  | None                                                                                |
+| `policy.py`            | Hold the validated group, allow-list, warn-list, and ignore model.    | `imports`                                                                           |
+| `namespaces.py`        | Model bindings and wildcard exports per module.                       | `all_sequence`, `imports`, `module_scope`, `source`                                 |
+| `origins.py`           | Resolve an import target to the modules that supply it.               | `namespaces`                                                                        |
+| `expansion.py`         | List the origins one written import reaches.                          | `imports`, `origins`                                                                |
+| `decisions.py`         | Decide one resolved edge against the policy without recording it.     | `origins`, `policy`                                                                 |
+| `classification.py`    | Record each decision about a real import as a diagnostic.             | `decisions`, `diagnostics`, `origins`, `policy`                                     |
+| `assertions.py`        | Evaluate named expectations about the policy.                         | `decisions`, `expansion`, `origins`, `policy`                                       |
+| `config_assertions.py` | Parse and validate the assertion tables.                              | `assertions`, `config_helpers`                                                      |
+| `module_coverage.py`   | Report discovered modules that no configured group claims.            | `diagnostics`, `policy`                                                             |
+| `config.py`            | Discover, parse, validate, and override the TOML configuration.       | `config_assertions`, `config_helpers`, `config_validation`, `diagnostics`, `policy` |
+| `output.py`            | Render text and JSON output.                                          | `checker`                                                                           |
+| `checker.py`           | Orchestrate the traversal and assemble the result.                    | `classification` (see below)                                                        |
+| `cli.py`               | Define the Cyclopts application and translate failures to exit codes. | `checker`, `config`, `imports`, `output`, `source`                                  |
+| `__init__.py`          | Publish the supported public API.                                     | `checker`, `cli`, `config`, `diagnostics`                                           |
+| `__main__.py`          | Run the CLI under `python -m hecate`.                                 | `cli`                                                                               |
 
 _Table 2: Module responsibilities and internal dependencies._
 
-`checker.py` imports `classification`, `config`, `diagnostics`, `imports`,
-`module_coverage`, `namespaces`, `origins`, and `policy`. The table names only
-`classification`, because that is the edge-classification entry point; the rest
-are the stages the orchestration sequences.
+`checker.py` imports `assertions`, `classification`, `config`, `diagnostics`,
+`expansion`, `imports`, `module_coverage`, `namespaces`, `origins`, and
+`policy`. The table names only `classification`, because that is the
+edge-classification entry point; the rest are the stages the orchestration
+sequences.
 
 Two modules are leaves at runtime by design: `module_scope.py` answers a
 question about the syntax tree, and `source.py` owns the only filesystem and
@@ -580,8 +603,8 @@ cannot reuse the module pass's rule identifier for edge diagnostics.
 `hecate/__init__.py` declares the supported import surface through `__all__`:
 
 - `ArchitectureCheckResult`, `ArchitectureViolation`, `ArchitectureWarning`,
-  `UnclassifiedModuleDiagnostic`, and `check_architecture` are the
-  embedded-checker API for callers that already hold a configuration;
+  `AssertionResult`, `UnclassifiedModuleDiagnostic`, and `check_architecture`
+  are the embedded-checker API for callers that already hold a configuration;
 - `ConfigOverrides`, `HecateConfig`, and `load_policy` are the configuration
   API, including the convenience wrapper that returns only the validated policy;
 - `main` is the command-line entry point;
@@ -653,8 +676,8 @@ test layout follows the strategy in [Testing strategy](#testing-strategy).
 A new classification rule belongs in `policy.py` as a pure function over
 validated inputs, following `first_matching_group`, `is_group_allowed`,
 `is_group_warned`, and `coverage_severity`. Wiring it into evaluation means
-changing `classify_origin` in `classification.py`, which is also where the
-decision order in
+changing `decide_edge` in `decisions.py`, which is also where the decision
+order in
 [Decision order for one import edge](#decision-order-for-one-import-edge) is
 fixed. A rule that changes which modules a policy _claims_ belongs beside
 `claims_module` instead, and reaches the checker through
@@ -862,15 +885,20 @@ The [documentation style guide](documentation-style-guide.md) requires a unique
 example in the [users' guide](users-guide.md). Keep the identifier stable when
 editing an example.
 
-The shared loader in `tests/steps/documented_examples.py` currently checks only
-the literal dynamic imports section. It accepts `literal-imports-toml` and
-`literal-imports-python`. The CLI tests in
+The shared loader in `tests/steps/documented_examples.py` checks the literal
+dynamic imports and policy assertions sections. For literal imports it accepts
+`literal-imports-toml` and `literal-imports-python`. The CLI tests in
 `tests/steps/test_literal_imports_cli.py` use the published setting. The
 scenario in `tests/features/literal_imports_guide.feature` uses both examples
 through `tests/steps/test_literal_imports_guide_steps.py`.
 `tests/steps/test_documented_examples.py` checks malformed fences and
 identifiers. [Issue 219](https://github.com/leynos/hecate/issues/219) tracks
 coverage of the remaining sections.
+
+The policy assertions section holds `policy-assertions-toml`,
+`policy-assertions-output` and `policy-assertions-ci`. The scenarios in
+`tests/features/policy_assertions_guide.feature` run the published policy and
+compare the published failure line with the real one.
 
 Keep specific binding regressions in `tests/test_literal_imports.py` and
 generated ordering and mutation cases in `tests/test_literal_binding_order.py`.

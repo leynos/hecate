@@ -139,7 +139,8 @@ def check(
     1
         Architecture violations, or error-severity coverage findings, were
         found. ``unclassified_modules = "error"`` reaches this code through an
-        unclassified module. ``--fail-on-warnings`` also reaches this code when
+        unclassified module, and so does a policy assertion that did not
+        receive its expected outcome. ``--fail-on-warnings`` also reaches this code when
         warning-level edges were reported.
     2
         Configuration, command-line, or input validation failed. This includes

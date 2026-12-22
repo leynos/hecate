@@ -7,6 +7,7 @@ import tomllib
 import typing as typ
 from pathlib import Path
 
+from .config_assertions import parse_assertions
 from .config_helpers import (
     _UNCLASSIFIED_MODULES_CHOICE,
     ConfigError,
@@ -36,6 +37,9 @@ from .policy import (
     UnclassifiedModules,
 )
 
+if typ.TYPE_CHECKING:
+    from .assertions import PolicyAssertion
+
 
 @dc.dataclass(frozen=True, slots=True)
 class PackageRoot:
@@ -55,6 +59,7 @@ class HecateConfig:
     show_ignored: bool = False
     show_coverage: bool = False
     fail_on_unmatched_ignore: bool = False
+    assertions: tuple[PolicyAssertion, ...] = ()
 
 
 @dc.dataclass(frozen=True)
@@ -149,6 +154,9 @@ def load_config(
         show_ignored=ov.show_ignored,
         show_coverage=ov.show_coverage,
         fail_on_unmatched_ignore=ov.fail_on_unmatched_ignore,
+        assertions=parse_assertions(
+            data, config_path, default_rule_id=policy.default_rule_id
+        ),
     )
 
 

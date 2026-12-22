@@ -56,6 +56,12 @@ allowed = ["legacy"]
 importer = "beatcue.config"
 imported = "beatcue.adapters.outbound"
 reason = "Composition root wiring."
+
+[[tool.hecate.assertions]]
+name = "The domain stays independent of legacy code"
+source = "beatcue.domain"
+target = "beatcue.legacy"
+expect = "forbidden"
 ```
 
 ## Top-level keys
@@ -72,6 +78,7 @@ reason = "Composition root wiring."
 | `package`                      | array of tables  | Optional                                     | Explicit package name and root mappings.                                                                         |
 | `groups`                       | array of tables  | Required                                     | Ordered architecture groups.                                                                                     |
 | `ignore_imports`               | array of tables  | Optional                                     | Documented import edges to suppress.                                                                             |
+| `assertions`                   | array of tables  | Optional                                     | Expected decisions, tested without a source import.                                                              |
 
 _Table 1: Top-level `[tool.hecate]` keys._
 
@@ -162,6 +169,24 @@ _Table 3: Ignore keys._
 Ignores match dotted descendants. An ignore for `sample.config` importing
 `sample.adapters.outbound` also covers `sample.config.runtime` importing
 `sample.adapters.outbound.db`.
+
+## Assertion tables
+
+Each `[[tool.hecate.assertions]]` table has these keys:
+
+| Key      | Type   | Required | Description                                                                        |
+| -------- | ------ | -------- | ---------------------------------------------------------------------------------- |
+| `name`   | string | Yes      | Unique name shown in diagnostics.                                                  |
+| `source` | string | Yes      | Exact dotted name of a scanned module.                                             |
+| `target` | string | Yes      | Exact dotted name of a scanned module or symbol, or of a package outside the scan. |
+| `expect` | string | Yes      | One of `allowed`, `warned`, `forbidden`, `ignored`, `unchecked`.                   |
+
+_Table 4: Assertion keys._
+
+An assertion passes only when the policy reaches exactly the expected outcome.
+A failure, including one for a selector that names nothing, exits with code
+`1`. See [policy assertions](users-guide.md#policy-assertions) for the outcomes
+and a worked example.
 
 ## Strict mode
 
@@ -296,6 +321,9 @@ rather than silently covering nothing.
 - `unclassified_modules` must be `ignore`, `warn`, or `error`.
 - `default_rule_id` must not be `HEC002`, which is reserved for
   unclassified-module diagnostics.
+- `default_rule_id` must not be `HEC003` when the policy declares assertions.
+- Assertion names must be unique. `source` and `target` must be dotted names
+  without patterns, and `expect` must be a listed outcome.
 - Missing or non-directory package roots fail before scanning.
 - Configuration errors include the TOML file path and the failing context.
 

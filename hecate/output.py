@@ -66,11 +66,11 @@ def render_text(
 ) -> str:
     """Render deterministic plain text for CI and snapshots.
 
-    Violations, error-severity coverage findings, and warning-level edges are
-    always shown, because each either changes the exit code or is a dependency
-    the policy wants kept visible while it migrates. Warning coverage findings
-    stay behind ``--show-coverage`` so that non-strict runs keep their existing
-    output shape.
+    Violations, error-severity coverage findings, failed policy assertions, and
+    warning-level edges are always shown, because each either changes the exit
+    code or is a dependency the policy wants kept visible while it migrates.
+    Warning coverage findings stay behind ``--show-coverage`` so that
+    non-strict runs keep their existing output shape.
 
     Unclassified-module diagnostics are the exception: a mode that was asked
     for by configuration is always shown. ``warn`` and ``error`` both exist to
@@ -151,6 +151,7 @@ def _always_rendered_lines(result: ArchitectureCheckResult) -> cabc.Iterator[str
     yield from (violation.render() for violation in result.violations)
     yield from (failure.render() for failure in result.coverage_failures)
     yield from (diagnostic.render() for diagnostic in result.unclassified_modules)
+    yield from (item.render() for item in result.assertions if item.is_failure)
     yield from (warning.render() for warning in result.warnings)
 
 
@@ -189,6 +190,9 @@ def render_json(
     reads an empty array as "evaluated and fully classified" rather than as
     "not reported". Under ``ignore`` the section is absent entirely and the
     default payload is unchanged.
+
+    The ``assertions`` section is present whenever the configuration declares
+    an assertion, and lists passing and failing results in declared order.
 
     ``ok`` reports the architecture result and deliberately ignores warnings,
     so it cannot double as the command outcome once ``--fail-on-warnings`` can
@@ -254,6 +258,10 @@ def _optional_json_sections(
     section is left out entirely rather than serialized empty.
     """
     sections: dict[str, object] = {}
+    if result.assertions:
+        # A project without assertions keeps its previous payload. With them,
+        # passing records show that the policy was evaluated.
+        sections["assertions"] = [item.to_dict() for item in result.assertions]
     if show_coverage:
         sections["coverage"] = [diagnostic.to_dict() for diagnostic in result.coverage]
     if show_ignored:

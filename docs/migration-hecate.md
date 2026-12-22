@@ -58,6 +58,12 @@ The new `check_literal_imports` setting defaults to `false`. Try
 previously unreported dependencies. See
 [literal dynamic imports](users-guide.md#literal-dynamic-imports) for examples.
 
+## Policy assertions
+
+The new `assertions` tables are optional. Existing output and exit codes do not
+change until a policy declares one. `HEC003` is then reserved for assertion
+results. See [policy assertions](users-guide.md#policy-assertions).
+
 ## External edges
 
 An external import is in scope only when `include_external_packages` is enabled
