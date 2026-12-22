@@ -52,6 +52,14 @@ if typ.TYPE_CHECKING:
             ),
             "Unterminated",
         ),
+        (
+            lambda text: text.replace(
+                '    return load("sample.adapters.db")\n```',
+                '    return load("sample.adapters.db")\n\n```text\nprose\n```',
+                1,
+            ),
+            "Unterminated",
+        ),
     ],
 )
 def test_invalid_example_section_fails(

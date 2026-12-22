@@ -33,17 +33,18 @@ def _marker(line: str) -> tuple[str, str]:
 
 
 def _fenced_source(lines: list[str], index: int, language: str) -> tuple[str, int]:
-    """Read one immediate fenced block and return its closing line."""
+    """Read one immediate fenced block and return its closing line.
+
+    The first fence after the opener must close the block. Skipping an opener
+    would absorb a later example when this one has lost its closing fence.
+    """
     if index == len(lines) or lines[index] != f"```{language}":
         msg = f"Missing {language} fence"
         raise ValueError(msg)
-    try:
-        end = lines.index("```", index + 1)
-    except ValueError as error:
-        msg = "Unterminated or empty example"
-        raise ValueError(msg) from error
+    fences = (at for at in range(index + 1, len(lines)) if _FENCE.match(lines[at]))
+    end = next(fences, index)
     body = "\n".join(lines[index + 1 : end]).strip()
-    if not body:
+    if lines[end] != "```" or not body:
         msg = "Unterminated or empty example"
         raise ValueError(msg)
     return body + "\n", end
@@ -59,10 +60,23 @@ def _example_at(lines: list[str], index: int) -> tuple[str, str, int]:
 def literal_examples(guide: Path = _GUIDE) -> dict[str, str]:
     """Return both marked examples or raise for any section syntax drift.
 
+    Parameters
+    ----------
+    guide : Path
+        The Markdown guide to read, which is the published users' guide by
+        default.
+
     Returns
     -------
     dict[str, str]
         For example, ``literal-imports-python`` maps to its Python source.
+
+    Raises
+    ------
+    ValueError
+        If the section is missing or repeated, a marker is malformed or names
+        an unexpected example, a fence is missing, unmarked, or unterminated,
+        an example is empty, or an identifier is missing or duplicated.
     """
     lines = _section_lines(guide)
     examples: dict[str, str] = {}
