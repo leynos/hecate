@@ -63,3 +63,18 @@ def test_invalid_example_section_fails(
     changed.write_text(mutate(guide.read_text(encoding="utf-8")), encoding="utf-8")
     with pytest.raises(ValueError, match=message):
         literal_examples(changed)
+
+
+@pytest.mark.parametrize("fence", ["~~~", "```", "~~~~", "````"])
+@pytest.mark.parametrize("spaces", range(4))
+def test_unmarked_extra_fence_fails(tmp_path: Path, fence: str, spaces: int) -> None:
+    """An extra example must not bypass validation after both expected ones."""
+    guide = Path(__file__).resolve().parents[2] / "docs" / "users-guide.md"
+    changed = tmp_path / "guide.md"
+    delimiter = " " * spaces + fence
+    block = f"{delimiter}python\nprint(42)\n{delimiter}\n\n"
+    heading = "## Import outcome states"
+    text = guide.read_text(encoding="utf-8")
+    changed.write_text(text.replace(heading, block + heading, 1), encoding="utf-8")
+    with pytest.raises(ValueError, match="Unmarked fence"):
+        literal_examples(changed)

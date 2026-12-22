@@ -11,6 +11,7 @@ from pathlib import Path
 
 _GUIDE = Path(__file__).resolve().parents[2] / "docs" / "users-guide.md"
 _MARKER = re.compile(r"<!-- tested-example: ([a-z0-9-]+) -->")
+_FENCE = re.compile(r" {0,3}(?:```|~~~)")
 _EXPECTED = {
     "literal-imports-toml": "toml",
     "literal-imports-python": "python",
@@ -71,7 +72,7 @@ def literal_examples(guide: Path = _GUIDE) -> dict[str, str]:
         if line.startswith("<!-- tested-example:"):
             identifier, source, index = _example_at(lines, index)
             _record_example(examples, identifier, source)
-        elif line.startswith("```"):
+        elif _FENCE.match(line):
             msg = "Unmarked fence in literal-imports section"
             raise ValueError(msg)
         index += 1
