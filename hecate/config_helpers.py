@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import collections
 import dataclasses as dc
 import typing as typ
 
@@ -72,6 +73,15 @@ def _is_invalid_dotted_string(value: str) -> bool:
     is not an identifier, so none of them needs a separate check.
     """
     return any(not segment.isidentifier() for segment in value.split("."))
+
+
+def _reject_duplicates(kind: str, names: cabc.Iterable[str], path: Path) -> None:
+    """Raise ConfigError when a name that identifies a result is not unique."""
+    counts = collections.Counter(names)
+    duplicates = sorted(name for name, count in counts.items() if count > 1)
+    if duplicates:
+        msg = f"{path}: duplicate {kind} names: {', '.join(duplicates)}"
+        raise ConfigError(msg)
 
 
 def _read_mapping(

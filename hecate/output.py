@@ -11,6 +11,14 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
 
+class _Record(typ.Protocol):
+    """A diagnostic with a JSON form."""
+
+    def to_dict(self) -> cabc.Mapping[str, object]:
+        """Return the JSON-safe mapping."""
+        ...
+
+
 class RenderOptions(typ.TypedDict, total=False):
     """Keyword options both renderers share.
 
@@ -257,17 +265,16 @@ def _optional_json_sections(
     An omitted key and an empty list make different claims, so a suppressed
     section is left out entirely rather than serialized empty.
     """
-    sections: dict[str, object] = {}
-    if result.assertions:
-        # A project without assertions keeps its previous payload. With them,
-        # passing records show that the policy was evaluated.
-        sections["assertions"] = [item.to_dict() for item in result.assertions]
-    if show_coverage:
-        sections["coverage"] = [diagnostic.to_dict() for diagnostic in result.coverage]
-    if show_ignored:
-        sections["ignored"] = [ignored.to_dict() for ignored in result.ignored]
-    if include_unclassified:
-        sections["unclassified_modules"] = [
-            diagnostic.to_dict() for diagnostic in result.unclassified_modules
-        ]
-    return sections
+    # A project without assertions keeps its previous payload. With them,
+    # passing records show that the policy was evaluated.
+    sections: dict[str, tuple[bool, cabc.Iterable[_Record]]] = {
+        "assertions": (bool(result.assertions), result.assertions),
+        "coverage": (show_coverage, result.coverage),
+        "ignored": (show_ignored, result.ignored),
+        "unclassified_modules": (include_unclassified, result.unclassified_modules),
+    }
+    return {
+        name: [record.to_dict() for record in records]
+        for name, (is_reported, records) in sections.items()
+        if is_reported
+    }

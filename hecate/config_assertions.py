@@ -17,6 +17,7 @@ from .config_helpers import (
     _read_choice,
     _read_string,
     _read_table_list,
+    _reject_duplicates,
     _validate_dotted_strings,
 )
 
@@ -43,11 +44,7 @@ def parse_assertions(
         _parse_assertion(table, _Loc(path, f"tool.hecate.assertions[{index}]"))
         for index, table in enumerate(tables)
     )
-    names = [assertion.name for assertion in assertions]
-    duplicates = sorted({name for name in names if names.count(name) > 1})
-    if duplicates:
-        msg = f"{path}: duplicate assertion names: {', '.join(duplicates)}"
-        raise ConfigError(msg)
+    _reject_duplicates("assertion", (item.name for item in assertions), path)
     if assertions and default_rule_id == ASSERTION_RULE_ID:
         msg = (
             f"{path}: default_rule_id {ASSERTION_RULE_ID!r} is reserved for "
