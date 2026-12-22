@@ -238,11 +238,12 @@ same `expand_from` and `decide_edge` functions that real imports use. It
 bypasses `classify_origin`, so a hypothetical edge adds no violation, coverage
 entry or matched ignore. `config_assertions.py` parses the tables.
 
-A target can reach several origins through re-exports. `_PRECEDENCE` selects
-the decision that speaks for all of them. `UNMATCHED` stays outside
-`EXPECTABLE_OUTCOMES`, so a configuration can never accept a stale selector.
-`tests/test_assertion_parity.py` writes every asserted pair as a real import
-and compares the two verdicts. Extend it when a policy rule adds an outcome.
+A target can reach several origins through re-exports. `_rank` selects the
+decision that speaks for all of them, putting any unexpected one first.
+`UNMATCHED` stays outside `EXPECTABLE_OUTCOMES`, so a configuration can never
+accept a stale selector. `tests/test_assertion_parity.py` writes every asserted
+pair as a real import and compares the two verdicts. Extend it when a policy
+rule adds an outcome.
 
 ### The stdlib `ast` import-analysis engine
 
@@ -487,8 +488,9 @@ by the message on standard error:
 
 The last of these comes from `check` itself rather than from an exception: the
 check runs after policy evaluation and returns before any rendering, so such a
-run prints the unmatched entries to standard error and exits 2 without printing
-the check result at all.
+run prints the unmatched entries to standard error and exits 2. It prints the
+check result only when an assertion failed, because an assertion can depend on
+an exception that no real import uses.
 
 **A command-line usage error exits 1, not 2.** Cyclopts handles an unknown
 option, an unknown command, or a value it cannot coerce by printing its own

@@ -41,7 +41,9 @@ to add but could have drifted from the check it was meant to test.
 
 An assertion passes only when the actual outcome equals `expect`. Warnings,
 exceptions and unchecked edges have their own outcomes, so none of them can
-satisfy a prohibition by being something other than allowed.
+satisfy a prohibition by being something other than allowed. When an import
+reaches several origins, each origin that is not allowed must have the expected
+outcome.
 
 Selectors are exact dotted names. Patterns would need rules for partial matches
 and could hide a member that stopped matching. A source outside the scanned

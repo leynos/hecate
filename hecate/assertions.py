@@ -57,9 +57,7 @@ _OUTCOMES: dict[EdgeState | None, AssertionOutcome] = {
     EdgeState.UNRESOLVED: AssertionOutcome.UNCHECKED,
 }
 
-#: Which decision speaks for an import that reaches several origins. One
-#: forbidden origin fails a real import, and one gap leaves it partly
-#: unchecked, so neither may hide behind a permitted origin.
+#: Which unexpected decision to report when an import reaches several origins.
 _PRECEDENCE = (
     AssertionOutcome.FORBIDDEN,
     AssertionOutcome.UNCHECKED,
@@ -200,13 +198,20 @@ def _evaluate(
             actual=AssertionOutcome.UNMATCHED,
             evaluated_target=assertion.target,
             responsible=stale,
+            source_group=_group_match(
+                policy.group_for(assertion.source), assertion.source, policy
+            ),
+            target_group=_group_match(
+                policy.group_for(assertion.target), assertion.target, policy
+            ),
         )
     decisions = (
         (origin, decide_edge(assertion.source, origin, policy=policy, origins=origins))
         for origin in _hypothetical_origins(assertion.target, origins)
     )
     target, decision = min(
-        decisions, key=lambda item: _PRECEDENCE.index(_OUTCOMES[item[1].state])
+        decisions,
+        key=lambda item: _rank(_OUTCOMES[item[1].state], assertion.expect),
     )
     return AssertionResult(
         assertion=assertion,
@@ -218,6 +223,20 @@ def _evaluate(
         source_group=_group_match(decision.importer_group, assertion.source, policy),
         target_group=_group_match(decision.imported_group, target, policy),
     )
+
+
+def _rank(outcome: AssertionOutcome, expect: AssertionOutcome) -> tuple[int, int]:
+    """Order the origins of one import so that the reported one decides it.
+
+    An origin the assertion did not expect comes first, so neither a gap nor a
+    violation can hide behind an origin that satisfies the expectation. A
+    permitted origin comes last, because it adds nothing to a finding about
+    another one.
+    """
+    if outcome is expect:
+        return 1, 0
+    is_permitted = outcome is AssertionOutcome.ALLOWED
+    return (2 if is_permitted else 0), _PRECEDENCE.index(outcome)
 
 
 def _stale_selector(

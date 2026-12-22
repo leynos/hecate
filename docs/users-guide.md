@@ -213,9 +213,11 @@ prefix, because Hecate would not report the real import either. Strict mode
 changes how a real gap affects the exit code. It does not turn an `unchecked`
 assertion into a `forbidden` one.
 
-A symbol can depend on several modules through re-exports. The outcome is the
-first of `forbidden`, `unchecked`, `warned`, `ignored` and `allowed` that
-applies to any of them, and the diagnostic names the module concerned.
+A symbol can depend on several modules through re-exports. Every one that is not
+`allowed` must then have the expected outcome, so an unclassified barrel fails
+a prohibition even when the module behind it is forbidden. The diagnostic names
+the first unexpected module, in the order `forbidden`, `unchecked`, `warned`,
+`ignored`.
 
 ### Assertions in CI and JSON
 
@@ -245,7 +247,9 @@ identifier as its `default_rule_id`. Projects without assertions keep their
 existing output.
 
 An assertion does not count as a use of an `ignore_imports` entry. The entry
-still needs a real import to satisfy `--fail-on-unmatched-ignore`.
+still needs a real import to satisfy `--fail-on-unmatched-ignore`. When that
+flag fails a run with exit code `2`, Hecate still prints the check result if an
+assertion failed.
 
 ## Import outcome states
 

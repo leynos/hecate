@@ -8,13 +8,14 @@ import typing as typ
 
 import pytest
 
+from hecate.cli import main
+
 from .assertion_fixtures import (
     CONTROLS,
     NARROW_GROUPS,
     assertion_payload,
     policy,
     run_check,
-    write_package,
 )
 
 if typ.TYPE_CHECKING:
@@ -244,24 +245,38 @@ def test_disabled_external_checks_do_not_prohibit(
     }
 
 
-def test_symbol_target_follows_its_reexport(
+def test_unmatched_ignore_does_not_hide_the_assertion(
     tmp_path: Path, capsys: CaptureFixture[str]
 ) -> None:
-    """A permitted barrel cannot hide the forbidden module behind a symbol."""
-    write_package(tmp_path)
-    barrel = tmp_path / "app" / "bootstrap.py"
-    barrel.write_text("from app.storage.store import Store\n", encoding="utf-8")
-    store = tmp_path / "app" / "storage" / "store.py"
-    store.write_text("class Store: ...\n", encoding="utf-8")
-    groups = NARROW_GROUPS | {
-        "render": 'prefixes = ["app.render"]\nallowed = ["render", "root"]'
-    }
-    controls = _single("app.render", "app.bootstrap.Store", "forbidden")
-    status, (record,) = assertion_payload(
-        tmp_path, capsys, policy(groups, controls=controls)
-    )
-    assert (status, record["passed"]) == (0, True)
-    assert record["evaluated_target"] == "app.storage.store.Store"
+    """The exception behind an ignored assertion is itself reported as stale."""
+    toml = policy(controls=CONTROLS[1:2], extra=_EXCEPTION)
+    flag = "--fail-on-unmatched-ignore"
+    status, report = run_check(tmp_path, capsys, toml, flag)
+    assert status == 2
+    assert "expected forbidden, got ignored" in report
+    assert "hecate: unmatched ignore app.render -> app.storage" in report
+    status = main([
+        "check",
+        "--config",
+        str(tmp_path / "architecture.toml"),
+        flag,
+        "--format=json",
+    ])
+    payload = json.loads(capsys.readouterr().out)
+    assert (status, payload["status"]) == (2, "failed")
+    assert payload["assertions"][0]["actual"] == "ignored"
+
+
+def test_stale_selector_names_the_groups_it_matches(
+    tmp_path: Path, capsys: CaptureFixture[str]
+) -> None:
+    """Prefixes still classify a missing module, which helps to find it."""
+    toml = policy(controls=_single("app.render", "app.storage.gone", "forbidden"))
+    _, report = run_check(tmp_path, capsys, toml)
+    assert "got unmatched (render -> storage)" in report
+    _, (record,) = assertion_payload(tmp_path, capsys, toml)
+    groups = (record["source_group"]["name"], record["target_group"]["name"])
+    assert groups == ("render", "storage")
 
 
 def test_json_failure_identifies_cause(

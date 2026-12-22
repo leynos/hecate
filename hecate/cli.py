@@ -140,8 +140,8 @@ def check(
         Architecture violations, or error-severity coverage findings, were
         found. ``unclassified_modules = "error"`` reaches this code through an
         unclassified module, and so does a policy assertion that did not
-        receive its expected outcome. ``--fail-on-warnings`` also reaches this code when
-        warning-level edges were reported.
+        receive its expected outcome. ``--fail-on-warnings`` also reaches this
+        code when warning-level edges were reported.
     2
         Configuration, command-line, or input validation failed. This includes
         a package root that could not be walked, a scanned source file that
@@ -169,6 +169,10 @@ def check(
     if out.fail_on_unmatched_ignore and result.unmatched_ignores:
         for unmatched_ignore in result.unmatched_ignores:
             print(f"hecate: unmatched ignore {unmatched_ignore}", file=sys.stderr)
+        # An exception that only an assertion exercises is unmatched, so this
+        # path must not hide the assertion it affects.
+        if any(item.is_failure for item in result.assertions):
+            _emit_check_output(result, out, policy=hecate_config.policy, passed=False)
         return 2
     # The outcome is decided before rendering so the output can never show a
     # pass notice for a run that exits non-zero. Warnings are still rendered,
