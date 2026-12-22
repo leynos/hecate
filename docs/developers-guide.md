@@ -1807,8 +1807,12 @@ directories, and pin the workflow's structure:
   placeholders. Another builds a copy of the project carrying a
   `.venv-coverage` directory, as the coverage job's checkout does, and asserts
   that `uv build` still succeeds and that the sdist holds no virtual
-  environment. It cannot cover the hosted runner's artefact actions, Trusted
-  Publishing's OIDC exchange, or the real `gh` API; those need a tag run.
+  environment. Both build through `release_build.py`, which copies the tracked
+  files to a temporary directory and refuses to build the live checkout: the
+  suite runs in parallel, and Hypothesis creates and removes directories there
+  while Hatchling would be walking them. The module cannot cover the hosted
+  runner's artefact actions, Trusted Publishing's OIDC exchange, or the real
+  `gh` API; those need a tag run.
 - `test_release_assets.py` and `test_release_property.py` pin the planning,
   digest, and bundle decisions directly, including generated combinations of
   holdings, an interrupted upload completed by the next run, and a rerun that

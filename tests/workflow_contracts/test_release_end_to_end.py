@@ -28,10 +28,7 @@ The job order and the permission scopes are pinned separately by
 from __future__ import annotations
 
 import dataclasses as dc
-import os
 import pathlib as pth
-import shutil
-import subprocess  # ruff: ignore[S404]  # the test runs the build the workflow runs.
 import sys
 import tarfile
 import tomllib
@@ -40,6 +37,7 @@ import pytest
 
 from . import release_scenario as scene
 from .ci_workflows import ROOT
+from .release_build import built_files, copy_tracked_project, uv_build
 from .release_workflow import FakeRelease, attestation_bundle, run_version_check
 
 pytestmark = pytest.mark.skipif(
@@ -132,48 +130,6 @@ def _declared_version() -> str:
     return str(document["project"]["version"])
 
 
-def _uv_build(
-    destination: pth.Path,
-    project: pth.Path = ROOT,
-    env: dict[str, str] | None = None,
-) -> pth.Path:
-    """Build ``project`` with the workflow's own ``uv build`` command.
-
-    ``project`` is this checkout unless a test needs a project shaped like the
-    one a CI job builds, such as a copy carrying a virtual environment.
-    ``env`` replaces the inherited environment where a test needs the build's
-    own files to stay outside the project.
-    """
-    uv = shutil.which("uv")
-    assert uv is not None, "the test suite runs under uv, so the build must find it"
-    completed = subprocess.run(  # ruff: ignore[S603]  # the resolved build command runs in the repository root.
-        [uv, "build", "--out-dir", str(destination)],
-        capture_output=True,
-        check=False,
-        cwd=project,
-        env=env,
-        text=True,
-    )
-    assert completed.returncode == 0, (
-        "`uv build` must succeed for the release test to mean anything:\n"
-        f"{completed.stderr}"
-    )
-    return destination
-
-
-def _built_files(output: pth.Path) -> dict[str, bytes]:
-    """Return the sdist and wheel ``uv build`` wrote, keyed by name.
-
-    ``uv build`` also drops a ``.gitignore`` in its output directory; the
-    workflow stages only the distributions, so this does too.
-    """
-    return {
-        path.name: path.read_bytes()
-        for path in output.iterdir()
-        if path.suffix in {".whl", ".gz"}
-    }
-
-
 def _release_dist(output: pth.Path, version: str, dist: pth.Path) -> pth.Path:
     """Shape one build's output as the ``release-dist`` artefact.
 
@@ -182,7 +138,7 @@ def _release_dist(output: pth.Path, version: str, dist: pth.Path) -> pth.Path:
     real build, so every later job reads the files ``uv build`` wrote.
     """
     (dist / "publish").mkdir(parents=True)
-    built = _built_files(output)
+    built = built_files(output)
     for name, content in built.items():
         (dist / "publish" / name).write_bytes(content)
     (dist / "attestations").mkdir()
@@ -290,8 +246,9 @@ def test_a_real_build_reaches_both_destinations_and_a_rerun_changes_nothing(
         (fake.pypi / name).unlink(missing_ok=True)
         (fake.github / name).unlink(missing_ok=True)
 
-    first = _uv_build(tmp_path / "first-build")
-    first_bytes = _built_files(first)
+    project = copy_tracked_project(tmp_path / "project")
+    first = uv_build(tmp_path / "first-build", project)
+    first_bytes = built_files(first)
     assert len(first_bytes) == 2, (
         f"`uv build` must produce one sdist and one wheel, not {sorted(first_bytes)}"
     )
@@ -317,8 +274,8 @@ def test_a_real_build_reaches_both_destinations_and_a_rerun_changes_nothing(
     }, "the release must ship the built bytes plus the bundle it attests"
 
     uploads = len([c for c in fake.calls("gh") if c[:2] == ["release", "upload"]])
-    second = _uv_build(tmp_path / "second-build")
-    second_bytes = _built_files(second)
+    second = uv_build(tmp_path / "second-build", project)
+    second_bytes = built_files(second)
 
     assert not _release_once(
         fake,
@@ -357,30 +314,14 @@ def test_the_sdist_never_carries_a_virtual_environment(tmp_path: pth.Path) -> No
     ignore-file entry: the archive is the same whether or not git is present.
     """
     version = _declared_version()
-    project = tmp_path / "project"
-    project.mkdir()
-    for name in ("pyproject.toml", "README.md", "LICENSE"):
-        shutil.copyfile(ROOT / name, project / name)
-    shutil.copytree(
-        ROOT / "hecate",
-        project / "hecate",
-        ignore=shutil.ignore_patterns("__pycache__"),
-    )
+    project = copy_tracked_project(tmp_path / "project")
     interpreter = project / ".venv-coverage" / "bin" / "python"
     interpreter.parent.mkdir(parents=True)
     interpreter.symlink_to(sys.executable)
 
-    # The Makefile exports a relative `UV_CACHE_DIR`, which `uv` would resolve
-    # against this copy and then pack into the sdist, hiding the venv behind a
-    # second excluded name. Point the cache outside the project so the venv is
-    # the only thing the build could pick up.
-    built = _uv_build(
-        tmp_path / "dist",
-        project,
-        env={**os.environ, "UV_CACHE_DIR": str(tmp_path / "uv-cache")},
-    )
+    built = uv_build(tmp_path / "dist", project)
 
-    assert sorted(_built_files(built)) == [
+    assert sorted(built_files(built)) == [
         f"hecate_enforce-{version}-py3-none-any.whl",
         f"hecate_enforce-{version}.tar.gz",
     ], "the copy must build exactly the distributions the release publishes"
