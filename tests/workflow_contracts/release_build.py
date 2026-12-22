@@ -16,7 +16,33 @@ import pytest
 
 from .ci_workflows import ROOT
 
-__all__ = ("build_environment", "built_files", "copy_tracked_project", "uv_build")
+__all__ = (
+    "build_environment",
+    "built_files",
+    "copy_tracked_project",
+    "git_environment",
+    "uv_build",
+)
+
+_GIT_LOCATION = frozenset({"GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"})
+
+
+def git_environment() -> dict[str, str]:
+    """Return this process's environment without Git's repository location.
+
+    Git exports these variables to its hooks, and they override the working
+    directory. A suite run from a hook would otherwise read, or write to, the
+    hook's repository instead of the one a command runs in.
+
+    Returns
+    -------
+    dict[str, str]
+        The environment to run Git with.
+
+    """
+    return {
+        name: value for name, value in os.environ.items() if name not in _GIT_LOCATION
+    }
 
 
 def copy_tracked_project(destination: Path, source: Path = ROOT) -> Path:
@@ -45,6 +71,7 @@ def copy_tracked_project(destination: Path, source: Path = ROOT) -> Path:
         capture_output=True,
         check=True,
         cwd=source,
+        env=git_environment(),
         text=True,
     )
     destination.mkdir()

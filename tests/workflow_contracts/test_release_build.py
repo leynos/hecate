@@ -14,7 +14,12 @@ import typing as typ
 import pytest
 
 from .ci_workflows import ROOT
-from .release_build import build_environment, copy_tracked_project, uv_build
+from .release_build import (
+    build_environment,
+    copy_tracked_project,
+    git_environment,
+    uv_build,
+)
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -36,7 +41,12 @@ def repository(tmp_path: Path) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
     for arguments in (["init", "--quiet"], ["add", ".gitignore", "*.toml", "package"]):
-        subprocess.run(["git", *arguments], check=True, cwd=root)  # ruff: ignore[S603, S607]  # fixed Git commands.
+        subprocess.run(  # ruff: ignore[S603]  # fixed Git commands.
+            ["git", *arguments],  # ruff: ignore[S607]  # Git comes from PATH in CI.
+            check=True,
+            cwd=root,
+            env=git_environment(),
+        )
     return root
 
 
@@ -63,6 +73,20 @@ def test_the_copy_holds_the_tracked_files_as_they_stand(
         "pyproject.toml": "[project]\n",
         "package/module.py": "VALUE = 2\n",
     }, "the copy must hold the tracked files' current content and nothing else"
+
+
+@pytest.mark.parametrize("name", ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"])
+def test_the_copy_ignores_a_callers_repository(
+    repository: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """Git hooks export these; they must not redirect the copy elsewhere."""
+    monkeypatch.setenv(name, str(tmp_path / "elsewhere"))
+
+    copy = copy_tracked_project(tmp_path / "copy", repository)
+
+    assert (copy / "package" / "module.py").is_file(), (
+        f"{name} must not change which repository is copied"
+    )
 
 
 def test_a_build_refuses_the_live_checkout(tmp_path: Path) -> None:
