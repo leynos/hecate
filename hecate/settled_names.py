@@ -1,0 +1,176 @@
+"""Which local names are certain to hold the value the source gives them.
+
+A name bound in one branch may be unbound in another, and a mode can exclude
+the branch that binds it. Its single assignment then identifies what the name
+would hold, but not that it holds it at a given use.
+"""
+
+from __future__ import annotations
+
+import ast
+import contextlib
+import itertools
+import typing as typ
+
+from .call_index import plain_assignment
+from .call_refs import Opaque, Scope
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
+    from .call_index import FunctionInfo
+    from .call_resolution import Resolver
+
+
+class SettledNames:
+    """Track the bindings that one walk has passed, and where it passed them.
+
+    A region is code that may run without the code after it having run it, such
+    as a branch or a loop body. A binding covers its own region and any region
+    nested inside that one.
+
+    Parameters
+    ----------
+    resolver : Resolver
+        The resolver that identifies each value.
+    function : FunctionInfo
+        The function that the walk covers.
+    """
+
+    def __init__(self, resolver: Resolver, function: FunctionInfo) -> None:
+        """Start at the top of ``function`` with only its parameters bound."""
+        self._resolver = resolver
+        self._function = function
+        self._scope = Scope(function.module, function)
+        self._numbers = itertools.count()
+        self._region: tuple[int, ...] = ()
+        arguments = ast.walk(function.node.args)
+        self._bound: dict[str, tuple[int, ...]] = {
+            node.arg: () for node in arguments if isinstance(node, ast.arg)
+        }
+
+    @contextlib.contextmanager
+    def region(self) -> cabc.Iterator[None]:
+        """Enter code that might not run.
+
+        Yields
+        ------
+        None
+            Nothing. The region ends with the block.
+        """
+        outer = self._region
+        self._region = (*outer, next(self._numbers))
+        try:
+            yield
+        finally:
+            self._region = outer
+
+    def bind(self, name: str, value: ast.expr | None = None) -> None:
+        """Record a binding, unless its own value is not certain.
+
+        Parameters
+        ----------
+        name : str
+            The local name.
+        value : ast.expr | None
+            The bound expression, when there is one to check.
+        """
+        if value is None or self.covers(value):
+            self._bound[name] = self._region
+
+    def covers(self, expression: ast.expr) -> bool:
+        """Return whether the names that identify a callee are all settled.
+
+        Parameters
+        ----------
+        expression : ast.expr
+            The callee.
+
+        Returns
+        -------
+        bool
+            ``True`` when every binding certainly ran.
+        """
+        match expression:
+            case ast.Name(id=name):
+                return self._is_settled(name)
+            case ast.Call(func=func, args=[wrapped, *_]) if self._resolver.is_partial(
+                func, self._scope
+            ):
+                return self.covers(func) and self.covers(wrapped)
+            case ast.Attribute(value=inner) | ast.Call(func=inner):
+                return self.covers(inner)
+            case _:
+                return True
+
+    def _is_settled(self, name: str) -> bool:
+        """Return whether a name certainly has its indexed value here."""
+        function: FunctionInfo | None = self._function
+        nested = self._function
+        while function is not None:
+            value = self._resolver.locals(function).get(name)
+            if value is not None:
+                break
+            nested, function = function, function.parent
+        else:
+            return True
+        if isinstance(value, Opaque):
+            return True
+        if function is not self._function:
+            return name in _bound_before(
+                function, nested, self._resolver.locals(function)
+            )
+        region = self._bound.get(name)
+        return region is not None and self._region[: len(region)] == region
+
+
+def imported_names(node: ast.Import | ast.ImportFrom) -> list[str]:
+    """Return every name that an import statement binds.
+
+    Parameters
+    ----------
+    node : ast.Import | ast.ImportFrom
+        The import statement.
+
+    Returns
+    -------
+    list[str]
+        The names, or ``*`` for a wildcard.
+    """
+    return [alias.asname or alias.name.partition(".")[0] for alias in node.names]
+
+
+def _bound_before(
+    function: FunctionInfo, nested: FunctionInfo, names: cabc.Container[str]
+) -> set[str]:
+    """Return the ``names`` of a function that must be bound before ``nested``."""
+    # Only the outermost suite counts, up to and including the nested
+    # definition. Nothing here tells when the nested function runs, so a name
+    # bound in a branch or further down is never settled inside it.
+    settled = {
+        node.arg for node in ast.walk(function.node.args) if isinstance(node, ast.arg)
+    }
+    for node in function.node.body:
+        if node.lineno > nested.node.lineno:
+            break
+        match node:
+            case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name):
+                settled.add(name)
+            case ast.ClassDef(name=name):
+                settled.add(name)
+            case ast.Import() | ast.ImportFrom():
+                settled.update(imported_names(node))
+            case _:
+                found = plain_assignment(node)
+                if found and _uses(found[1], names) <= settled:
+                    settled.add(found[0].id)
+    return settled
+
+
+def _uses(value: ast.expr, names: cabc.Container[str]) -> set[str]:
+    """Return which of ``names`` an expression mentions."""
+    return {
+        node.id
+        for node in ast.walk(value)
+        if isinstance(node, ast.Name) and node.id in names
+    }

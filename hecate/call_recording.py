@@ -1,0 +1,168 @@
+"""Record what one walk finds at its current position.
+
+The position is the set of undecided branches around the code, and whether
+everything that led there is settled. Both apply to every site recorded inside
+the block that set them.
+"""
+
+from __future__ import annotations
+
+import ast
+import contextlib
+import typing as typ
+
+from .call_index import ClassInfo, FunctionInfo
+from .call_refs import InstanceRef, Opaque
+from .call_sites import CallSite, Reach, Use
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
+    from .call_refs import Ref
+    from .call_resolution import Resolver
+    from .obligations import Branch
+
+
+class SiteRecorder:
+    """Turn resolved callees into call sites at the current position.
+
+    Parameters
+    ----------
+    resolver : Resolver
+        The resolver that built the references.
+
+    Attributes
+    ----------
+    sites : list[CallSite]
+        The sites recorded so far.
+    reach
+        How surely control gets to the current position.
+    """
+
+    def __init__(self, resolver: Resolver) -> None:
+        """Start with no site, outside any branch."""
+        self._resolver = resolver
+        self._branches: tuple[Branch, ...] = ()
+        self._is_certain = True
+        self.reach = Reach.YES
+        self.sites: list[CallSite] = []
+
+    @contextlib.contextmanager
+    def branch(self, branch: Branch) -> cabc.Iterator[None]:
+        """Attach a condition to every site inside the block.
+
+        Parameters
+        ----------
+        branch : Branch
+            The condition that encloses the block.
+
+        Yields
+        ------
+        None
+            Nothing. The condition applies until the block ends.
+        """
+        outer = self._branches
+        self._branches = (*outer, branch)
+        try:
+            yield
+        finally:
+            self._branches = outer
+
+    @contextlib.contextmanager
+    def certainty(self, *, is_settled: bool) -> cabc.Iterator[None]:
+        """Lower the certainty of every site inside the block, if unsettled.
+
+        Parameters
+        ----------
+        is_settled : bool
+            Whether control certainly gets to the block.
+
+        Yields
+        ------
+        None
+            Nothing. The certainty applies until the block ends.
+        """
+        outer = self._is_certain
+        self._is_certain = outer and is_settled
+        try:
+            yield
+        finally:
+            self._is_certain = outer
+
+    def record(
+        self, refs: tuple[Ref, ...], use: Use, node: ast.expr, *, is_settled: bool
+    ) -> CallSite | None:
+        """Add a site for each definition a callee may be.
+
+        Parameters
+        ----------
+        refs : tuple[Ref, ...]
+            Each definition that the callee may be.
+        use : Use
+            What the function does with the callee.
+        node : ast.expr
+            The expression to report.
+        is_settled : bool
+            Whether the names that identify the callee are settled.
+
+        Returns
+        -------
+        CallSite | None
+            The site, if the callee is a single known definition.
+        """
+        count = len(self.sites)
+        with self.certainty(is_settled=is_settled and len(refs) == 1):
+            for ref in refs:
+                match ref:
+                    case FunctionInfo() | ClassInfo():
+                        self.append(ref, use, node)
+                    case InstanceRef(cls=cls):
+                        method = self._resolver.method(cls, "__call__")
+                        if method is not None:
+                            self.append(method, use, node)
+                    case Opaque(attribute=attribute):
+                        self._append_opaque(attribute, use, node)
+        is_known = len(refs) == 1 and not isinstance(refs[0], Opaque)
+        return self.sites[-1] if is_known and len(self.sites) > count else None
+
+    def _append_opaque(self, attribute: str | None, use: Use, node: ast.expr) -> None:
+        """Add every scanned function an unidentified callee could reach."""
+        index = self._resolver.index
+        with self.certainty(is_settled=False):
+            if attribute is None or attribute in index.fields:
+                self.append(None, use, node)
+                return
+            for candidate in index.by_name.get(attribute, ()):
+                self.append(candidate, use, node)
+            # The method may also be one that a scanned class inherits from a
+            # class outside the scan, as when Thread.start() calls run().
+            for hook in self._resolver.hooks:
+                self.append(hook, Use.REFER, node)
+
+    def append(
+        self, callee: FunctionInfo | ClassInfo | None, use: Use, node: ast.expr
+    ) -> None:
+        """Add one site at the current position, if control can get there.
+
+        Parameters
+        ----------
+        callee : FunctionInfo | ClassInfo | None
+            The definition, or ``None`` when it could be any function.
+        use : Use
+            What the function does with the callee.
+        node : ast.expr
+            The expression to report.
+        """
+        if self.reach is Reach.NO:
+            return
+        shown = node.func if isinstance(node, ast.Call) else node
+        self.sites.append(
+            CallSite(
+                callee=callee,
+                use=use,
+                line=node.lineno,
+                is_certain=self._is_certain and self.reach is Reach.YES,
+                branches=self._branches,
+                expression=ast.unparse(shown),
+            )
+        )

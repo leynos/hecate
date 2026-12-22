@@ -112,7 +112,7 @@ class OriginIndex:
         origins.extend(self._opaque_wildcard_origins(module, seen=frozenset()))
         return tuple(dict.fromkeys(origins))
 
-    def _effective_bindings(self, module: str, symbol: str) -> tuple[Binding, ...]:
+    def effective_bindings(self, module: str, symbol: str) -> tuple[Binding, ...]:
         """Return every way ``symbol`` may be supplied on ``module``.
 
         A name bound directly on the module is supplied by each of its bindings,
@@ -174,7 +174,7 @@ class OriginIndex:
         # name whose module Hecate never analysed has nothing deeper to follow.
         if qualified in self.namespaces or module not in self.namespaces:
             return [qualified]
-        bindings = self._effective_bindings(module, symbol)
+        bindings = self.effective_bindings(module, symbol)
         if not bindings:
             return []
         origins = [qualified]

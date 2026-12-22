@@ -6,6 +6,7 @@ import json
 import typing as typ
 
 from .checker import ArchitectureCheckResult
+from .obligation_report import obligation_record, render_obligation
 from .policy_report import PolicySource, assertion_record, render_assertion
 
 if typ.TYPE_CHECKING:
@@ -34,6 +35,7 @@ class RenderOptions(typ.TypedDict, total=False):
 
     show_ignored: bool
     show_coverage: bool
+    show_evidence: bool
     passed: bool | None
 
 
@@ -75,9 +77,10 @@ def render_text(
 ) -> str:
     """Render deterministic plain text for CI and snapshots.
 
-    Violations, error-severity coverage findings, failed policy assertions, and
-    warning-level edges are always shown, because each either changes the exit
-    code or is a dependency the policy wants kept visible while it migrates.
+    Violations, error-severity coverage findings, failed policy assertions,
+    unmet or undecided obligations, and warning-level edges are always shown,
+    because each either changes the exit code or is something the policy wants
+    kept visible while it migrates.
     Warning coverage findings stay behind ``--show-coverage`` so that
     non-strict runs keep their existing output shape.
 
@@ -105,9 +108,11 @@ def render_text(
     **options : Unpack[RenderOptions]
         Keyword options, each optional. ``show_ignored`` (default ``False``)
         also renders ignored imports; ``show_coverage`` (default ``False``)
-        also renders coverage entries that do not already fail the check; and
-        ``passed`` (default ``None``) states the command outcome, leaving the
-        architecture result's own outcome to govern when omitted.
+        also renders coverage entries that do not already fail the check;
+        ``show_evidence`` (default ``False``) also renders the path found for
+        each satisfied obligation; and ``passed`` (default ``None``) states
+        the command outcome, leaving the architecture result's own outcome to
+        govern when omitted.
 
     Returns
     -------
@@ -127,6 +132,12 @@ def render_text(
         lines.extend(ignored.render() for ignored in result.ignored)
     if options.get("show_coverage"):
         lines.extend(_coverage_warning_lines(result))
+    if options.get("show_evidence"):
+        lines.extend(
+            render_obligation(item, _policy_source(result))
+            for item in result.obligations
+            if item.is_evidenced
+        )
     outcome = _resolve_outcome(result, passed=options.get("passed"))
     return "\n".join(_with_pass_notice(lines, ok=outcome)) + "\n"
 
@@ -164,6 +175,11 @@ def _always_rendered_lines(result: ArchitectureCheckResult) -> cabc.Iterator[str
         render_assertion(item, _policy_source(result))
         for item in result.assertions
         if item.is_failure
+    )
+    yield from (
+        render_obligation(item, _policy_source(result))
+        for item in result.obligations
+        if not item.is_evidenced
     )
     yield from (warning.render() for warning in result.warnings)
 
@@ -211,6 +227,7 @@ def render_json(
 
     The ``assertions`` section is present whenever the configuration declares
     an assertion, and lists passing and failing results in declared order.
+    ``obligations`` follows the same rule and always carries the paths found.
 
     ``ok`` reports the architecture result and deliberately ignores warnings,
     so it cannot double as the command outcome once ``--fail-on-warnings`` can
@@ -275,8 +292,8 @@ def _optional_json_sections(
     An omitted key and an empty list make different claims, so a suppressed
     section is left out entirely rather than serialized empty.
     """
-    # A project without assertions keeps its previous payload. With them,
-    # passing records show that the policy was evaluated.
+    # A project without assertions or obligations keeps its previous payload.
+    # With them, passing records show that each was evaluated.
     diagnostics: dict[str, tuple[bool, cabc.Iterable[_Record]]] = {
         "coverage": (show_coverage, result.coverage),
         "ignored": (show_ignored, result.ignored),
@@ -290,5 +307,10 @@ def _optional_json_sections(
     if result.assertions:
         sections["assertions"] = [
             assertion_record(item, _policy_source(result)) for item in result.assertions
+        ]
+    if result.obligations:
+        sections["obligations"] = [
+            obligation_record(item, _policy_source(result))
+            for item in result.obligations
         ]
     return sections

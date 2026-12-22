@@ -22,18 +22,21 @@ from .imports import (
 )
 from .module_coverage import collect_unclassified_modules
 from .namespaces import analyse_namespaces
+from .obligations import ObligationResult
 from .origins import build_origin_index
 from .policy import ArchitecturePolicy
 from .policy_keys import PolicyKeys
+from .wiring import evaluate_obligations
 
 
 @dc.dataclass(frozen=True, slots=True)
 class ArchitectureCheckResult:
     """Result from checking configured package roots.
 
-    ``config_path`` is the file that declares the assertions, or an empty
-    string when the configuration did not come from one. ``policy_keys`` names
-    the TOML keys or command-line options that supplied the settings.
+    ``config_path`` is the file that declares the assertions and obligations,
+    or an empty string when the configuration did not come from one.
+    ``policy_keys`` names the TOML keys or command-line options that supplied
+    the settings.
     """
 
     violations: tuple[ArchitectureViolation, ...]
@@ -43,6 +46,7 @@ class ArchitectureCheckResult:
     unclassified_modules: tuple[UnclassifiedModuleDiagnostic, ...] = ()
     warnings: tuple[ArchitectureWarning, ...] = ()
     assertions: tuple[AssertionResult, ...] = ()
+    obligations: tuple[ObligationResult, ...] = ()
     config_path: str = ""
     policy_keys: PolicyKeys = dc.field(default_factory=PolicyKeys)
 
@@ -56,9 +60,15 @@ class ArchitectureCheckResult:
         way, so a warning-only run stays green, and warning-level edges never
         fail here: they are tolerated by policy, and only
         ``--fail-on-warnings`` acts on them. A policy assertion whose decision
-        differs from its expectation always fails.
+        differs from its expectation always fails, and so does a production
+        obligation without the evidence it requires.
         """
-        failures = (self.coverage, self.unclassified_modules, self.assertions)
+        failures = (
+            self.coverage,
+            self.unclassified_modules,
+            self.assertions,
+            self.obligations,
+        )
         return not self.violations and not any(
             diagnostic.is_failure
             for diagnostics in failures
@@ -104,6 +114,7 @@ def check_architecture(config: HecateConfig) -> ArchitectureCheckResult:
         assertions=evaluate_assertions(
             config.assertions, policy=config.policy, origins=ctx.origins
         ),
+        obligations=evaluate_obligations(config.obligations, discoveries, ctx.origins),
         config_path=str(config.source_path or ""),
         policy_keys=config.policy_keys,
     )

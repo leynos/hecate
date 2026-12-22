@@ -22,6 +22,8 @@ analysis can and cannot know.
   check for unambiguous literal `importlib.import_module` calls.
 - [ADR 0007](adrs/adr-0007-policy-assertions.md) records how named assertions
   test policy decisions without a source import.
+- [ADR 0008](adrs/adr-0008-production-obligations.md) records how Hecate looks
+  for required production calls and what it reports as unknown.
 - [ADR 0005: four-tier Python commit-gate linting](
   adrs/adr-0005-four-tier-python-linting.md) records the lint tiers and the
   Skylos dead-code gate.
@@ -259,6 +261,34 @@ rule adds an outcome. `tests/test_assertion_properties.py` makes the same
 comparison under generated policies, and checks the precedence of exceptions
 and of several origins.
 
+### Production obligations
+
+`wiring.py` decides each obligation from the searches in `path_search.py`. It
+returns before parsing anything when the configuration declares no obligation.
+Otherwise `call_index.py` records every definition, and `call_resolution.py`
+follows a called expression to one of them, with help from `call_locals.py` for
+the names a function binds. `call_flow.py` walks a function in statement order,
+`call_expressions.py` walks the expressions, and together they yield a
+`CallSite` for each reachable use. `call_returns.py` finds the helpers that
+never return, so that nothing after a call to one counts. `call_graph.py` adds
+which function bodies a use runs. `call_recording.py` turns each resolved
+callee into sites, and `settled_names.py` tracks which local bindings must have
+run before a use.
+
+Keep one rule when extending these modules: a site is certain only if the
+source leaves no other possibility. Return `Opaque` for anything else.
+`search_paths` runs once over certain sites, for evidence, and once over all of
+them, to separate `missing` from `unknown`. A resolver that guesses would turn
+a missing worker into a passing check.
+
+Like the assertion evaluator, `wiring.py` never sees the configuration file. It
+returns `PolicyEntry` references, and `obligation_report.py` holds the text and
+JSON forms.
+
+`tests/test_call_flow.py` holds one small program for each rule. Add a case
+there for each new construct, and a CLI case when the outcome is visible to
+users.
+
 ### The stdlib `ast` import-analysis engine
 
 `imports.py` owns both the recursive walk that discovers a root's modules and
@@ -457,8 +487,9 @@ byte-identical output.
 
 `ArchitectureCheckResult.ok` is true only when there are no violations _and_ no
 coverage or unclassified-module diagnostic carries error severity _and_ every
-policy assertion received its expected outcome. A green result therefore means
-no forbidden edge was found and no coverage failure occurred; it does not claim
+policy assertion received its expected outcome _and_ every production
+obligation was met or tolerated as unknown. A green result therefore means no
+forbidden edge was found and no coverage failure occurred; it does not claim
 every edge was understood. Outside strict mode, unclassified and unresolved
 edges are warnings, so a non-strict run can pass while recording them. Under
 strict mode both become failures, with unresolved internal edges using the
@@ -568,8 +599,9 @@ each module's responsibility and internal dependencies.
 `hecate/__init__.py` declares the supported import surface through `__all__`:
 
 - `ArchitectureCheckResult`, `ArchitectureViolation`, `ArchitectureWarning`,
-  `AssertionResult`, `UnclassifiedModuleDiagnostic`, and `check_architecture`
-  are the embedded-checker API for callers that already hold a configuration;
+  `AssertionResult`, `ObligationResult`, `UnclassifiedModuleDiagnostic`, and
+  `check_architecture` are the embedded-checker API for callers that already
+  hold a configuration;
 - `ConfigOverrides`, `HecateConfig`, and `load_policy` are the configuration
   API, including the convenience wrapper that returns only the validated policy;
 - `main` is the command-line entry point;
@@ -851,11 +883,11 @@ example in the [users' guide](users-guide.md). Keep the identifier stable when
 editing an example.
 
 The shared loader in `tests/steps/documented_examples.py` checks the literal
-dynamic imports and policy assertions sections. For literal imports it accepts
-`literal-imports-toml` and `literal-imports-python`. The CLI tests in
-`tests/steps/test_literal_imports_cli.py` use the published setting. The
-scenario in `tests/features/literal_imports_guide.feature` uses both examples
-through `tests/steps/test_literal_imports_guide_steps.py`.
+dynamic imports, policy assertions and production obligations sections. For
+literal imports it accepts `literal-imports-toml` and `literal-imports-python`.
+The CLI tests in `tests/steps/test_literal_imports_cli.py` use the published
+setting. The scenario in `tests/features/literal_imports_guide.feature` uses
+both examples through `tests/steps/test_literal_imports_guide_steps.py`.
 `tests/steps/test_documented_examples.py` checks malformed fences and
 identifiers. [Issue 219](https://github.com/leynos/hecate/issues/219) tracks
 coverage of the remaining sections.
@@ -864,6 +896,8 @@ The policy assertions section holds `policy-assertions-toml`,
 `policy-assertions-output` and `policy-assertions-ci`. The scenarios in
 `tests/features/policy_assertions_guide.feature` run the published policy and
 compare the published failure line with the real one.
+`tests/features/obligations_guide.feature` does the same for the
+`obligations-python`, `obligations-toml` and `obligations-output` examples.
 
 Keep specific binding regressions in `tests/test_literal_imports.py` and
 generated ordering and mutation cases in `tests/test_literal_binding_order.py`.

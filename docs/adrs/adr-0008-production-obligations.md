@@ -1,0 +1,80 @@
+# Architectural decision record (ADR) 0008: production obligations
+
+## Status
+
+Accepted on 2026-12-22. Projects can require a production entry point to reach
+a named operation, and Hecate looks for the path without running the code.
+
+## Date
+
+2026-12-22.
+
+## Context and problem statement
+
+Two background workers in Ishiban had passing tests and permitted imports, but
+the production collector entered neither of them. An import checker cannot see
+that omission, because nothing forbidden happens. A direct test of the worker
+cannot see it either.
+
+## Decision drivers
+
+- Fail when a required call or context entry is absent from production.
+- Never present a guess as evidence.
+- Explain every result by file and line.
+- Cost nothing for projects that do not opt in.
+
+## Decision outcome / proposed direction
+
+Add optional `[[tool.hecate.obligations]]` tables with a root, a target and an
+action, and `[[tool.hecate.modes]]` tables that fix the value of conditions.
+
+The search runs twice over a call graph. The first pass uses only calls whose
+target the source settles. A path there is `evidenced`. The second pass adds
+everything an unidentified call could reach. A target absent from both passes is
+`missing`. A target found only in the second is `unknown`. Matching method
+names alone would have been simpler, but any method called `run` could then
+have satisfied an obligation.
+
+A call to a method of an unidentified object reaches scanned methods of that
+name, any field of that name, and the methods that a scanned class offers to a
+base outside the scan. When none leads to the target, the call does not make
+the result `unknown`. Reporting every such call was rejected. In a trial on
+Hecate's own source it turned 143 of 318 results from `missing` to `unknown`,
+so a project using `unknown = "warn"` would no longer notice a removed worker.
+
+An `unknown` result fails by default. A project can downgrade it for one
+obligation, because the acceptable uncertainty depends on the wiring concerned.
+Names that match nothing always fail, as they do for policy assertions.
+
+Modes state branch conditions as source text. Values for parameters would have
+required data-flow analysis to connect them to the conditions. Condition text
+is direct to check, and a condition that no longer occurs is reported as
+`unmatched`.
+
+Constructing a context manager, coroutine or generator does not run its body.
+The analysis therefore records what the caller does with each result: call,
+await, enter, iterate, schedule or forward.
+
+Hecate builds the call index only when a policy declares an obligation. That
+requires a second parse of each file. Reusing the trees from the import pass
+would have held every tree in memory for all projects.
+
+Results use the fixed identifier `HEC004`, reserved only when a policy declares
+obligations. The diagnostic conventions follow
+[ADR 0007](adr-0007-policy-assertions.md).
+
+## Consequences
+
+Removing production wiring fails the check even when its import, helpers and
+tests remain. Indirect wiring gives `unknown` until the project makes it direct
+or accepts the gap.
+
+A path shows that control can reach the operation. It does not show that the
+operation runs exactly once, stays supervised or is cleaned up. General
+data-flow analysis, dependency injection and subclass dispatch remain outside
+this decision.
+
+## References
+
+- [ADR 0001: stdlib `ast` import engine](adr-0001-stdlib-ast-import-engine.md)
+- [Issue #223](https://github.com/leynos/hecate/issues/223)

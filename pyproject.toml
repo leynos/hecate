@@ -490,6 +490,22 @@ full_name = [
 reason = "hecate.output invokes these methods when rendering and serializing coverage diagnostics."
 
 [[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = [
+    "hecate.call_graph.CallGraph._effects",
+    "hecate.call_graph.CallGraph._kind",
+    "hecate.call_graph.CallGraph._runs",
+    "hecate.call_graph.CallGraph.bodies",
+    "hecate.call_graph.CallGraph.sites",
+]
+reason = "hecate.path_search.PathSearch invokes bodies and sites on the graph it holds; bodies reaches _effects, _runs and _kind in turn."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = ["hecate.path_search.Hop.step"]
+reason = "hecate.wiring calls this method for each hop of a path it reports and for the hop that caused a failure."
+
+[[tool.skylos.dead_code.entrypoints]]
 type = "variable"
 full_name = ["hecate.output.JsonRenderOptions.include_unclassified"]
 reason = "hecate.cli passes this keyword from the policy and hecate.output reads it from the renderer's options mapping; Skylos treats only the fields of a class that names TypedDict as a base as annotations, not those of a derived TypedDict."

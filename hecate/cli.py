@@ -53,6 +53,7 @@ class _OutputArgs:
     )
     show_ignored: bool = False
     show_coverage: bool = False
+    show_evidence: bool = False
     fail_on_unmatched_ignore: bool = False
     fail_on_warnings: bool = False
 
@@ -99,6 +100,7 @@ def _emit_check_output(
             result,
             show_ignored=out.show_ignored,
             show_coverage=out.show_coverage,
+            show_evidence=out.show_evidence,
             passed=passed,
         )
     )
@@ -152,8 +154,9 @@ def check(
         Architecture violations, or error-severity coverage findings, were
         found. ``unclassified_modules = "error"`` reaches this code through an
         unclassified module, and so does a policy assertion that did not
-        receive its expected outcome. ``--fail-on-warnings`` also reaches this
-        code when warning-level edges were reported.
+        receive its expected outcome or a production obligation without the
+        evidence it requires. ``--fail-on-warnings`` also reaches this code
+        when warning-level edges were reported.
     2
         Configuration, command-line, or input validation failed. This includes
         a package root that could not be walked, a scanned source file that

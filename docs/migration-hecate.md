@@ -64,6 +64,13 @@ The new `assertions` tables are optional. Existing output and exit codes do not
 change until a policy declares one. `HEC003` is then reserved for assertion
 results. See [policy assertions](users-guide.md#policy-assertions).
 
+## Production obligations
+
+The new `modes` and `obligations` tables are optional. Without obligations,
+Hecate does no call analysis, and existing output and exit codes do not change.
+`HEC004` is reserved once a policy declares one. See
+[production obligations](users-guide.md#production-obligations).
+
 ## External edges
 
 An external import is in scope only when `include_external_packages` is enabled

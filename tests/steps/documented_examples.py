@@ -20,23 +20,39 @@ _FENCE = re.compile(r" {0,3}(?:```|~~~)")
 
 
 @dc.dataclass(frozen=True, slots=True)
-class _Section:
-    """One guide section and the language of each example it must hold."""
+class GuideSection:
+    """One guide section and the language of each example it must hold.
+
+    Attributes
+    ----------
+    heading : str
+        The section's title, without its Markdown prefix.
+    expected : collections.abc.Mapping[str, str]
+        The fence language of each example, by identifier.
+    """
 
     heading: str
     expected: cabc.Mapping[str, str]
 
 
-_LITERAL_IMPORTS = _Section(
+LITERAL_IMPORTS = GuideSection(
     "Literal dynamic imports",
     {"literal-imports-toml": "toml", "literal-imports-python": "python"},
 )
-_POLICY_ASSERTIONS = _Section(
+POLICY_ASSERTIONS = GuideSection(
     "Policy assertions",
     {
         "policy-assertions-toml": "toml",
         "policy-assertions-output": "plaintext",
         "policy-assertions-ci": "yaml",
+    },
+)
+OBLIGATIONS = GuideSection(
+    "Production obligations",
+    {
+        "obligations-python": "python",
+        "obligations-toml": "toml",
+        "obligations-output": "plaintext",
     },
 )
 
@@ -111,14 +127,16 @@ def literal_examples(guide: Path = _GUIDE) -> dict[str, str]:
         an unexpected example, a fence is missing, unmarked, or unterminated,
         an example is empty, or an identifier is missing or duplicated.
     """
-    return _section_examples(_LITERAL_IMPORTS, guide)
+    return section_examples(LITERAL_IMPORTS, guide)
 
 
-def assertion_examples(guide: Path = _GUIDE) -> dict[str, str]:
-    """Return the policy-assertion examples under the same strict rules.
+def section_examples(section: GuideSection, guide: Path = _GUIDE) -> dict[str, str]:
+    """Return every expected example, refusing unmarked or missing fences.
 
     Parameters
     ----------
+    section : GuideSection
+        The section to read, such as ``OBLIGATIONS``.
     guide : Path
         The Markdown guide to read, which is the published users' guide by
         default.
@@ -126,7 +144,7 @@ def assertion_examples(guide: Path = _GUIDE) -> dict[str, str]:
     Returns
     -------
     dict[str, str]
-        For example, ``policy-assertions-toml`` maps to its TOML source.
+        For example, ``obligations-toml`` maps to its TOML source.
 
     Raises
     ------
@@ -134,11 +152,6 @@ def assertion_examples(guide: Path = _GUIDE) -> dict[str, str]:
         If the section or its examples break any rule that
         :func:`literal_examples` enforces.
     """
-    return _section_examples(_POLICY_ASSERTIONS, guide)
-
-
-def _section_examples(section: _Section, guide: Path) -> dict[str, str]:
-    """Return every expected example, refusing unmarked or missing fences."""
     lines = _section_lines(guide, section.heading)
     examples: dict[str, str] = {}
     index = 0

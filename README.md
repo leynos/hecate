@@ -66,7 +66,8 @@ hecate check --format json
   including coverage and unclassified-module diagnostics. Warning-level edges
   reported by a group's `warn` list do not change this code.
 - `1`: architecture violations, a diagnostic at error severity, a failed policy
-  assertion, or warning-level edges under `--fail-on-warnings` were found.
+  assertion, an unmet production obligation, or warning-level edges under
+  `--fail-on-warnings` were found.
 - `2`: command-line input, configuration, or package-root validation failed.
 
 See
@@ -104,6 +105,11 @@ fails when a configuration edit permits a dependency that the project relies on
 being forbidden, even if no module imports it yet. See
 [policy assertions](docs/users-guide.md#policy-assertions).
 
+Add `[[tool.hecate.obligations]]` tables to require that a production entry
+point calls, awaits or enters a named operation. Hecate then reports wiring
+that has gone missing even though its import and tests remain. See
+[production obligations](docs/users-guide.md#production-obligations).
+
 ## Validation
 
 The local validation gates are:
@@ -131,6 +137,7 @@ filesystem, `ast.parse`, TOML parsing, and CLI code.
 - [ADR 001: use stdlib `ast` for v1 import analysis](docs/adrs/adr-0001-stdlib-ast-import-engine.md)
 - [ADR 0006: classify literal `importlib` imports](docs/adrs/adr-0006-literal-importlib-imports.md)
 - [ADR 0007: test policy decisions with named assertions](docs/adrs/adr-0007-policy-assertions.md)
+- [ADR 0008: require production wiring from named entry points](docs/adrs/adr-0008-production-obligations.md)
 - [ADR 0005: four-tier Python commit-gate linting and Skylos contracts](docs/adrs/adr-0005-four-tier-python-linting.md)
 - [ADR 003: adopt the nose duplication gate](docs/adrs/adr-0003-adopt-the-nose-duplication-gate.md)
 - [ADR 004: attested, reconciled release pipeline](docs/adrs/adr-0004-attested-reconciled-release-pipeline.md)

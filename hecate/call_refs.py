@@ -1,0 +1,83 @@
+"""What a called expression can turn out to name, and where it appears.
+
+These are the answers that :mod:`hecate.call_resolution` gives. A scanned
+function or class stands for itself, and the types here cover everything else.
+"""
+
+from __future__ import annotations
+
+import dataclasses as dc
+
+from .call_index import ClassInfo, FunctionInfo
+
+
+@dc.dataclass(frozen=True, slots=True)
+class ModuleRef:
+    """A scanned package or module.
+
+    Attributes
+    ----------
+    name : str
+        The dotted module name.
+    """
+
+    name: str
+
+
+@dc.dataclass(frozen=True, slots=True)
+class ExternalRef:
+    """A definition outside the scanned packages, or a literal.
+
+    Attributes
+    ----------
+    name : str
+        The dotted name, or the type of the literal.
+    """
+
+    name: str
+
+
+@dc.dataclass(frozen=True, slots=True)
+class InstanceRef:
+    """An instance of a scanned class.
+
+    Attributes
+    ----------
+    cls : ClassInfo
+        The class of the instance.
+    """
+
+    cls: ClassInfo
+
+
+@dc.dataclass(frozen=True, slots=True)
+class Opaque:
+    """A value the source does not identify.
+
+    Attributes
+    ----------
+    attribute : str | None
+        The method's name, when the value is a method of an unidentified
+        object. It still limits which scanned functions the call could reach.
+    """
+
+    attribute: str | None = None
+
+
+type Ref = FunctionInfo | ClassInfo | ModuleRef | ExternalRef | InstanceRef | Opaque
+
+
+@dc.dataclass(frozen=True, slots=True)
+class Scope:
+    """The module, and the function if any, in which an expression appears.
+
+    Attributes
+    ----------
+    module : str
+        The dotted module name.
+    function : FunctionInfo | None
+        The enclosing function, or ``None`` at module level.
+    """
+
+    module: str
+    function: FunctionInfo | None = None

@@ -57,12 +57,13 @@ Exit code `0` means the package passed, including runs whose only findings are
 warnings. Exit code `1` means Hecate found architecture violations, a finding
 at error severity such as an unclassified module under
 `unclassified_modules = "error"`, a failed
-[policy assertion](#policy-assertions), or the run passed `--fail-on-warnings`
-and found warning-level edges. Exit code `2` means configuration, command-line
-input, or package-root validation failed. `2` also covers a scanned source file
-that Hecate could not read or parse: the file and the reason are reported on
-standard error, so a broken checkout is never mistaken for an architecture
-finding.
+[policy assertion](#policy-assertions), an unmet
+[production obligation](#production-obligations), or the run passed
+`--fail-on-warnings` and found warning-level edges. Exit code `2` means
+configuration, command-line input, or package-root validation failed. `2` also
+covers a scanned source file that Hecate could not read or parse: the file and
+the reason are reported on standard error, so a broken checkout is never
+mistaken for an architecture finding.
 
 Configuration validation also rejects a prefix in a later group when an earlier
 group's equal or broader prefix already claims it. The diagnostic names both
@@ -252,6 +253,185 @@ An assertion does not count as a use of an `ignore_imports` entry. The entry
 still needs a real import to satisfy `--fail-on-unmatched-ignore`. When that
 flag fails a run with exit code `2`, Hecate still prints the check result if an
 assertion failed.
+
+## Production obligations
+
+An import permission shows that a module may use an operation. It does not show
+that production ever does. An obligation names a production entry point and an
+operation, and fails when Hecate finds no reachable path between them. Hecate
+reads the source and never runs it.
+
+Suppose `sample.main.collect` must keep a log worker running at all times, and
+a roadmap worker whenever GitHub access is configured:
+
+<!-- tested-example: obligations-python -->
+```python
+from sample.workers import log_worker, roadmap_worker
+
+
+async def collect(github):
+    async with log_worker():
+        if github is not None:
+            async with roadmap_worker(github):
+                await supervise()
+        else:
+            await supervise()
+
+
+async def supervise(): ...
+```
+
+<!-- tested-example: obligations-toml -->
+```toml
+[tool.hecate]
+root_packages = ["sample"]
+
+[[tool.hecate.groups]]
+name = "sample"
+prefixes = ["sample"]
+allowed = ["sample"]
+
+[[tool.hecate.modes]]
+name = "github"
+assume = [
+  { function = "sample.main.collect", condition = "github is None", value = false },
+]
+
+[[tool.hecate.modes]]
+name = "no-github"
+assume = [
+  { function = "sample.main.collect", condition = "github is None", value = true },
+]
+
+[[tool.hecate.obligations]]
+name = "The collector owns the log worker"
+root = "sample.main.collect"
+target = "sample.workers.log_worker"
+action = "enter"
+modes = ["github", "no-github"]
+
+[[tool.hecate.obligations]]
+name = "The collector owns the roadmap worker"
+root = "sample.main.collect"
+target = "sample.workers.roadmap_worker"
+action = "enter"
+modes = ["github"]
+```
+
+If an edit replaces `async with log_worker():` with a plain
+`context = log_worker()`, the import and any direct tests of the worker still
+pass. The obligation fails in both modes, and `hecate check` exits with code
+`1`. This is the line for the first mode, wrapped to fit the page:
+
+<!-- tested-example: obligations-output -->
+```plaintext
+HEC004: obligation 'The collector owns the log worker' missing in mode 'github'
+  (architecture.toml: tool.hecate.obligations[0]):
+  sample.main.collect must enter sample.workers.log_worker:
+  the target is used, but no reachable step can enter it:
+  sample.main.collect calls sample.workers.log_worker (sample/main.py:5)
+```
+
+### Actions
+
+| `action` | Satisfied by                                                                            |
+| -------- | --------------------------------------------------------------------------------------- |
+| `call`   | Any call, whether or not its result is awaited or entered.                              |
+| `await`  | `await target()`, `asyncio.run(target())`, or an awaited `asyncio.gather` around it.    |
+| `enter`  | `with target()` or `async with target()`, including through a local name for the value. |
+
+A task made with `asyncio.create_task` runs its coroutine, so a path can
+continue through it. It does not satisfy `await`.
+
+### Obligation outcomes
+
+| Outcome     | Meaning                                                         | Exit code        |
+| ----------- | --------------------------------------------------------------- | ---------------- |
+| `evidenced` | A reachable path performs the action.                           | `0`              |
+| `missing`   | No path does, and nothing on the way was undecidable.           | `1`              |
+| `unknown`   | An unidentified call or the depth limit prevents a decision.    | Set by `unknown` |
+| `unmatched` | The root, target, or an assumption names nothing in the source. | `1`, always      |
+
+`unknown = "error"` is the default. Use `unknown = "warn"` to report an
+undecided obligation without failing the check. Each `missing` or `unknown`
+line names the root, the action, the mode and the nearest step responsible.
+
+Pass `--show-evidence` to print the path behind each satisfied obligation, with
+the file and line of every step. JSON output always includes it.
+
+### Modes
+
+A mode states which way named conditions go in named functions. Hecate then
+ignores the branches that the mode excludes. An obligation is checked once for
+each mode it lists, so a call in the wrong branch cannot satisfy another mode.
+Without `modes`, every branch counts as reachable.
+
+The condition must occur in the function as an `if`, `while`, `assert`, guard,
+comprehension filter or conditional expression, or as an operand of `and`, `or`
+or `not` within one. Spacing does not matter, and `x is not None` is read as
+the opposite of `x is None`. Hecate does not check that the value of the
+condition stays the same through the function. It cannot tell that two
+different conditions are related, so list each one that the mode decides.
+
+A path can pass through a condition that no mode decides. Its evidence line
+then shows the condition after `when`, because the path depends on it. The same
+applies to a `match` pattern that the source does not decide.
+
+### What Hecate follows
+
+- Functions, methods and classes, identified by qualified name through imports,
+  re-exports, module aliases, local aliases and `functools.partial`.
+- Methods of `self`, `cls` and a local instance of a scanned class, including
+  inherited methods. Overrides in subclasses are not considered.
+- Coroutines when awaited or scheduled, generators when iterated, and context
+  managers when entered. Calling one without that step does not run its body.
+  The same holds for a generator expression that nothing iterates.
+- Statement order. Code after `return`, `raise`, `sys.exit()` or an endless
+  loop is unreachable. So is code after a call to a scanned function that never
+  returns, unless it is a method that a subclass could override.
+- Exceptions, on the assumption that any operation may raise any of them, even
+  reading a global name. Constants, local names and calls to scanned functions
+  that can only loop for ever are exempt. An `except` block, and the code after
+  `contextlib.suppress()`, count as reachable when something before them can
+  raise. Hecate does not judge which exceptions a handler catches.
+- Loops over a literal. The body is unreachable for an empty one, and runs at
+  least once for one that holds an item. Any other iterable may be empty.
+- `finally` blocks, which run when anything can leave the code before them. An
+  endless loop that nothing interrupts never reaches its `finally`.
+- Short-circuit evaluation. A mode's assumptions apply inside `and`, `or` and
+  each link of a chained comparison.
+
+An obligation becomes `unknown` when the only remaining route is through a
+parameter, a registry lookup, a field that holds a callable, a returned context
+manager, a decorator defined outside the scan, a name with several possible
+values or whose binding may not have run, or a function passed to other code.
+Inside a nested function, only names bound above its definition, outside any
+branch, count as having run. A method inherited from a class outside the scan
+can call the methods that a scanned subclass defines, so `service.start()` is
+undecided when a scanned `threading.Thread` subclass has a `run()` that reaches
+the target.
+
+A method of an unidentified object is not an obstacle when none of these could
+connect it to the target. The result is then `missing`, because `unknown` for
+every such call would let `unknown = "warn"` hide a removed worker. Give Hecate
+a direct call where the wiring matters, or accept the gap with
+`unknown = "warn"`.
+
+The search visits each function once, so recursion ends it. `max_depth` limits
+the number of steps in a path and defaults to `50`.
+
+A reachable path does not prove that a worker starts exactly once, keeps
+running, or shuts down cleanly. Test those properties at runtime.
+
+### Obligations in JSON
+
+JSON output gains an `obligations` array when the policy declares any. Each
+record has `rule_id` set to `HEC004`, along with `obligation`, `mode`, `root`,
+`target`, `action`, `outcome`, `passed`, `detail`, `path`, `cause` and the
+configuration location. Every step in `path` and `cause` has `caller`, `callee`,
+`use`, `source_path`, `line` and `branches`. A policy with obligations cannot
+also use `HEC004` as its `default_rule_id`. Projects without obligations keep
+their existing output, and Hecate does not build the call index for them.
 
 ## Import outcome states
 
