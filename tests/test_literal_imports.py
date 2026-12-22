@@ -356,3 +356,25 @@ def test_function_annotation_declares_a_local_name() -> None:
     assert collect_literal_imports(tree) == [LiteralImport("pkg.imported", 8, 4)], (
         "Only the second function has a value bound to its local name."
     )
+
+
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        ('"pkg.adapter", package="pkg"', True),
+        ('"pkg.adapter", "pkg"', True),
+        ('name="pkg.adapter", package="pkg"', True),
+        ('package="pkg", name="pkg.adapter"', True),
+        ('"pkg.adapter", package=context', True),
+        ('"pkg.adapter", *parts', False),
+        ('".adapter", package="pkg"', False),
+        ('name=".adapter", package="pkg"', False),
+        ('"pkg.adapter", "pkg", package="pkg"', False),
+        ('"pkg.adapter", unknown="pkg"', False),
+    ],
+)
+def test_optional_package_argument(arguments: str, *, expected: bool) -> None:
+    """Only explicit argument forms with an absolute literal yield an edge."""
+    tree = ast.parse(f"import importlib\nimportlib.import_module({arguments})")
+    edges = [LiteralImport("pkg.adapter", 2, 0)] if expected else []
+    assert collect_literal_imports(tree) == edges, arguments

@@ -96,16 +96,18 @@ def connect():
 Hecate also recognizes `import importlib` and `import importlib as loader`
 followed by a call to the module's `import_module` function. Use an absolute
 name with identifier components and a literal string as the first positional
-argument or the `name` keyword. The binding must precede the call and be
-unconditional and unique in its scope. Hecate skips shadowed or ambiguous
-bindings, lambda bodies, comprehensions, type alias values and function
-parameter and return annotations. It checks decorators and argument defaults in
-the enclosing scope. Class type parameters can shadow a loader in base
-expressions and methods. Ordinary class attributes do not shadow the loader
-inside methods. Star imports make the affected scope uncertain. A function that
-imports its own loader still has a known binding. A declaration such as
-`load: object` preserves an existing local import. A declaration inside a
-function without a local import hides an outer loader.
+argument or the `name` keyword. The optional `package` argument can be
+positional or named. With two keywords, either order works. Hecate does not
+expand starred arguments or resolve relative names against `package`. The
+binding must precede the call and be unconditional and unique in its scope.
+Hecate skips shadowed or ambiguous bindings, lambda bodies, comprehensions,
+type alias values and function parameter and return annotations. It checks
+decorators and argument defaults in the enclosing scope. Class type parameters
+can shadow a loader in base expressions and methods. Ordinary class attributes
+do not shadow the loader inside methods. Star imports make the affected scope
+uncertain. A function that imports its own loader still has a known binding. A
+declaration such as `load: object` preserves an existing local import. A
+declaration inside a function without a local import hides an outer loader.
 
 A `global` or `nonlocal` declaration or assignment expression excludes the
 affected name throughout the file. Assigning to or deleting `import_module`
