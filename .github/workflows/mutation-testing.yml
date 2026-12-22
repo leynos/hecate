@@ -18,7 +18,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # OIDC workflow-source resolution
-    uses: leynos/shared-actions/.github/workflows/mutation-mutmut.yml@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+    uses: leynos/shared-actions/.github/workflows/mutation-mutmut.yml@abe4ec50e7ea5d10b51f102f0bdeb4b50c12cb66
     with:
       paths: "hecate/"
       module-prefix-strip: ""
