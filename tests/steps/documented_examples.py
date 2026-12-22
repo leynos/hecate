@@ -32,19 +32,27 @@ def _marker(line: str) -> tuple[str, str]:
     return identifier, language
 
 
-def _fenced_source(lines: list[str], index: int, language: str) -> tuple[str, int]:
-    """Read one immediate fenced block and return its closing line.
+def _closing_fence(lines: list[str], start: int) -> int:
+    """Return the line that closes a block whose body begins at ``start``.
 
     The first fence after the opener must close the block. Skipping an opener
     would absorb a later example when this one has lost its closing fence.
     """
+    fences = filter(_FENCE.match, lines[start:])
+    if next(fences, None) != "```":
+        msg = "Unterminated or empty example"
+        raise ValueError(msg)
+    return lines.index("```", start)
+
+
+def _fenced_source(lines: list[str], index: int, language: str) -> tuple[str, int]:
+    """Read one immediate fenced block and return its closing line."""
     if index == len(lines) or lines[index] != f"```{language}":
         msg = f"Missing {language} fence"
         raise ValueError(msg)
-    fences = (at for at in range(index + 1, len(lines)) if _FENCE.match(lines[at]))
-    end = next(fences, index)
+    end = _closing_fence(lines, index + 1)
     body = "\n".join(lines[index + 1 : end]).strip()
-    if lines[end] != "```" or not body:
+    if not body:
         msg = "Unterminated or empty example"
         raise ValueError(msg)
     return body + "\n", end
