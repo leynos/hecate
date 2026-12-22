@@ -315,6 +315,9 @@ def test_the_sdist_never_carries_a_virtual_environment(tmp_path: pth.Path) -> No
     """
     version = _declared_version()
     project = copy_tracked_project(tmp_path / "project")
+    # `.gitignore` names the venv too, and Hatchling honours it, so leaving it in
+    # the copy would let this pass without the build configuration's exclusion.
+    (project / ".gitignore").unlink()
     interpreter = project / ".venv-coverage" / "bin" / "python"
     interpreter.parent.mkdir(parents=True)
     interpreter.symlink_to(sys.executable)
