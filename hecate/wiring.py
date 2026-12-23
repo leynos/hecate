@@ -12,7 +12,7 @@ import typing as typ
 
 from .call_conditions import condition_keys
 from .call_graph import CallGraph
-from .call_index import FunctionInfo, build_call_index, own_nodes
+from .call_index import FunctionInfo, build_call_index
 from .call_resolution import Resolver
 from .obligations import (
     Finding,
@@ -23,6 +23,7 @@ from .obligations import (
 )
 from .path_search import Goal, Hop, Obstacle, PathSearch, search_paths
 from .policy_entries import PolicyEntry, PolicyPart
+from .scope_names import own_nodes
 
 if typ.TYPE_CHECKING:
     from .imports import Discovery

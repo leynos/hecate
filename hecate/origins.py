@@ -121,7 +121,23 @@ class OriginIndex:
         ``from origin import *``, in which case the supplying module is
         recorded as its origin so provenance keeps flowing.
 
-        An empty result means the name is not supplied at all.
+        Parameters
+        ----------
+        module : str
+            A scanned module, which must be a key of ``namespaces``.
+        symbol : str
+            The unqualified name to find.
+
+        Returns
+        -------
+        tuple[Binding, ...]
+            The bindings that may supply the name, or an empty tuple when the
+            module does not supply it at all.
+
+        Raises
+        ------
+        KeyError
+            If ``module`` was not scanned.
         """
         namespace = self.namespaces[module]
         bindings = namespace.bindings_for(symbol)

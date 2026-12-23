@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import textwrap
 import typing as typ
 
@@ -36,11 +37,7 @@ def call_outcome(root: Path, source: str, action: Action = Action.CALL) -> str:
     package.mkdir()
     (package / "__init__.py").touch()
     header = "import functools\nimport sys\nimport typing\n"
-    if not {"def target(", "class target:"} & {
-        line.removeprefix("async ")[:length]
-        for line in source.splitlines()
-        for length in (len("def target("), len("class target:"))
-    }:
+    if not re.search(r"^ *(async )?(def|class) target\b", source, re.MULTILINE):
         header += "def target(): ...\n"
     text = header + textwrap.dedent(source)
     (package / "main.py").write_text(text, encoding="utf-8")

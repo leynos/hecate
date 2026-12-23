@@ -10,7 +10,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from hecate.call_conditions import condition_keys, evaluate
+from hecate.call_conditions import condition_keys, evaluate, normalize
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -88,6 +88,24 @@ def test_condition_keys_cover_connective_operands() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("match a:\n    case False: ...", {"a"}),
+        ("match a and b:\n    case False: ...", {"a and b", "a", "b"}),
+        ("if (c := a.b): ...", {"(c := a.b)", "a.b"}),
+        ("if not (c := a) or b: ...", {"not (c := a) or b", "(c := a)", "a", "b"}),
+    ],
+    ids=["subject", "compound-subject", "named", "nested-named"],
+)
+def test_every_evaluated_condition_can_be_assumed(
+    source: str, expected: set[str]
+) -> None:
+    """Match subjects and named values are decided by assumptions too."""
+    keys = condition_keys(ast.walk(ast.parse(source)))
+    assert keys == expected, f"unexpected conditions: {keys}"
+
+
 type _Names = tuple[bool, bool, bool]
 type _Case = tuple[str, cabc.Callable[[_Names], bool]]
 
@@ -134,3 +152,32 @@ def test_complete_assumptions_agree_with_boolean_logic(
     assert _truth(source, **dict(zip("abc", names, strict=True))) is value(names), (
         source
     )
+
+
+@given(
+    case=_CASES,
+    names=st.tuples(st.booleans(), st.booleans(), st.booleans()),
+    known=st.sets(st.sampled_from("abc")),
+)
+def test_partial_assumptions_never_contradict_a_completion(
+    case: _Case, names: _Names, known: set[str]
+) -> None:
+    """A result that some names settle holds whatever the others are."""
+    source, value = case
+    assumed = dict(zip("abc", names, strict=True))
+    partial = _truth(source, **{name: assumed[name] for name in known})
+    assert partial in {None, value(names)}, f"{source} with {sorted(known)} known"
+
+
+@given(case=_CASES, names=st.tuples(st.booleans(), st.booleans(), st.booleans()))
+def test_normalizing_keeps_the_truth_of_a_condition(case: _Case, names: _Names) -> None:
+    """The core and its sense together equal the original condition."""
+    source, value = case
+    core, is_positive = normalize(ast.parse(source, mode="eval").body)
+    truth = evaluate(core, dict(zip("abc", names, strict=True)))
+    assert truth is (value(names) is is_positive), source
+    opposite = normalize(ast.parse(f"not {source}", mode="eval").body)
+    assert (ast.dump(opposite[0]), opposite[1]) == (
+        ast.dump(core),
+        not is_positive,
+    ), f"negating {source} must only change its sense"

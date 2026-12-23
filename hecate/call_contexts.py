@@ -1,6 +1,6 @@
 """Walk ``with`` statements, and code that every way out must pass through.
 
-:class:`ContextWalker` adds to :class:`~hecate.call_expressions.ExpressionWalker`
+:class:`ContextWalker` adds to :class:`~hecate.call_iteration.IterationWalker`
 a record of each way to leave a block: by its end, an exception, ``return``,
 ``continue`` or ``break``. The exit code of a context manager runs only if one of
 them is open. :class:`~hecate.call_flow.FlowWalker` adds the other statements and
@@ -16,8 +16,8 @@ import dataclasses as dc
 import itertools
 import typing as typ
 
-from .call_expressions import ExpressionWalker
 from .call_index import FunctionInfo
+from .call_iteration import IterationWalker
 from .call_refs import ExternalRef
 from .call_sites import CallSite, Reach, Use
 
@@ -36,7 +36,7 @@ class _Entry:
     dropped: Reach = Reach.NO
 
 
-class ContextWalker(ExpressionWalker, abc.ABC):
+class ContextWalker(IterationWalker, abc.ABC):
     """Walk ``with`` statements, given a way to walk a suite.
 
     It takes the same parameters as

@@ -386,7 +386,11 @@ applies to a `match` pattern that the source does not decide.
 - Functions, methods and classes, identified by qualified name through imports,
   re-exports, module aliases, local aliases and `functools.partial`.
 - Methods of `self`, `cls` and a local instance of a scanned class, including
-  inherited methods. Overrides in subclasses are not considered.
+  inherited methods in Python's method resolution order. A base outside the
+  scan could define any method, so the bases after it settle nothing. Overrides
+  in subclasses are not considered.
+- `__new__` and then `__init__` when a class is called. `__init__` counts only
+  if `__new__` visibly returns a new instance.
 - Coroutines when awaited or scheduled, generators when iterated, and context
   managers when entered. Calling one without that step does not run its body.
   The same holds for a generator expression that nothing iterates.
@@ -421,7 +425,8 @@ Inside a nested function, only names bound above its definition, outside any
 branch, count as having run. A method inherited from a class outside the scan
 can call the methods that a scanned subclass defines, so `service.start()` is
 undecided when a scanned `threading.Thread` subclass has a `run()` that reaches
-the target.
+the target. The same doubt applies to a module name or a method that a branch,
+a loop or a `try` statement binds, and to one that a later statement replaces.
 
 A method of an unidentified object is not an obstacle when none of these could
 connect it to the target. The result is then `missing`, because `unknown` for

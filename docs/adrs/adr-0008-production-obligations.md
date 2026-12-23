@@ -12,9 +12,9 @@ a named operation, and Hecate looks for the path without running the code.
 ## Context and problem statement
 
 Two background workers in Ishiban had passing tests and permitted imports, but
-the production collector entered neither of them. An import checker cannot see
-that omission, because nothing forbidden happens. A direct test of the worker
-cannot see it either.
+the production collector entered neither of them.[^1] An import checker cannot
+see that omission, because nothing forbidden happens. A direct test of the
+worker cannot see it either.
 
 ## Decision drivers
 
@@ -67,8 +67,9 @@ Without the split, `for item in items(): break` was evidence for code after the
 first `yield`.
 
 Hecate builds the call index only when a policy declares an obligation. That
-requires a second parse of each file. Reusing the trees from the import pass
-would have held every tree in memory for all projects.
+requires a second parse of each file with the standard library's `ast`
+module.[^2] Reusing the trees from the import pass would have held every tree
+in memory for all projects.
 
 Results use the fixed identifier `HEC004`, reserved only when a policy declares
 obligations. The diagnostic conventions follow
@@ -87,5 +88,6 @@ this decision.
 
 ## References
 
-- [ADR 0001: stdlib `ast` import engine](adr-0001-stdlib-ast-import-engine.md)
-- [Issue #223](https://github.com/leynos/hecate/issues/223)
+[^1]: [Issue #223](https://github.com/leynos/hecate/issues/223).
+[^2]: [ADR 0001: stdlib `ast` import
+    engine](adr-0001-stdlib-ast-import-engine.md).

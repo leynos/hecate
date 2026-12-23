@@ -13,7 +13,7 @@ import typing as typ
 
 from .call_conditions import evaluate, has_items, matches
 from .call_contexts import ContextWalker
-from .call_index import plain_assignment
+from .call_index import FunctionInfo
 from .call_sites import (
     CallSite,
     Outcome,
@@ -24,10 +24,12 @@ from .call_sites import (
     defaults,
 )
 from .obligations import Branch
-from .settled_names import imported_names
+from .scope_names import imported_names, plain_assignment
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
+
+    from .call_refs import Ref
 
 
 type _Loop = ast.While | ast.For | ast.AsyncFor
@@ -90,7 +92,20 @@ class FlowWalker(ContextWalker):
 
     def _expression_statement(self, node: ast.Expr) -> None:
         """Discard a value."""
-        self._expression(node.value, Use.CALL)
+        if isinstance(node.value, ast.Name | ast.Attribute):
+            self._discard(node.value)
+        else:
+            self._expression(node.value, Use.CALL)
+
+    def _discard(self, value: ast.Name | ast.Attribute) -> None:
+        """Read a value that nothing can call afterwards."""
+        refs = self._resolver.resolve(value, self._scope)
+        if any(_may_run_when_read(ref) for ref in refs):
+            self._expression(value, Use.CALL)
+            return
+        if isinstance(value, ast.Attribute):
+            self._receiver(value)
+        self._may_raise()
 
     def _assign(self, node: ast.Assign | ast.AnnAssign) -> None:
         """Hold a plain name's value until its use, and pass on any other."""
@@ -294,3 +309,10 @@ _STATEMENTS: dict[typ.Any, cabc.Callable[[FlowWalker, typ.Any], None]] = {
     (ast.FunctionDef, ast.AsyncFunctionDef): FlowWalker._define,
     ast.ClassDef: FlowWalker._define_class,
 }
+
+
+def _may_run_when_read(ref: Ref) -> bool:
+    """Return whether reading a name could run a body, as a property does."""
+    if not isinstance(ref, FunctionInfo) or ref.owner is None:
+        return False
+    return bool(ref.node.decorator_list)

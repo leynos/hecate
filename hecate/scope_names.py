@@ -1,0 +1,195 @@
+"""Which names the statements of one scope bind, and how surely.
+
+These helpers read a syntax tree without following any value.
+:mod:`hecate.call_index` uses them for modules and classes, and
+:mod:`hecate.call_locals` and :mod:`hecate.settled_names` for functions. The
+name that a single node binds is :mod:`hecate.bound_names`.
+"""
+
+from __future__ import annotations
+
+import ast
+import typing as typ
+
+from .bound_names import bound_name
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
+_DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+_NESTED_SCOPES = (*_DEFINITIONS, ast.Lambda)
+_BRANCHING = (
+    ast.If,
+    ast.For,
+    ast.AsyncFor,
+    ast.While,
+    ast.Match,
+    ast.Try,
+    ast.TryStar,
+)
+
+
+def own_nodes(roots: cabc.Iterable[ast.AST]) -> cabc.Iterator[ast.AST]:
+    """Yield nodes in source order without entering a nested scope's body.
+
+    Parameters
+    ----------
+    roots : cabc.Iterable[ast.AST]
+        The nodes to start from.
+
+    Yields
+    ------
+    ast.AST
+        A node. A nested definition is yielded, because it binds a name.
+    """
+    pending = list(roots)[::-1]
+    while pending:
+        node = pending.pop()
+        yield node
+        if not isinstance(node, _NESTED_SCOPES):
+            pending.extend([*ast.iter_child_nodes(node)][::-1])
+
+
+def parameters(arguments: ast.arguments) -> list[ast.arg]:
+    """Return the parameters of one function in declared order.
+
+    Parameters
+    ----------
+    arguments : ast.arguments
+        The parameters node, whose defaults may hold lambdas with their own.
+
+    Returns
+    -------
+    list[ast.arg]
+        Every parameter of the function itself.
+    """
+    variadic = [arguments.vararg, *arguments.kwonlyargs, arguments.kwarg]
+    return [*arguments.posonlyargs, *arguments.args, *filter(None, variadic)]
+
+
+def statement_names(
+    body: list[ast.stmt], *, definitions: bool = True
+) -> cabc.Iterator[tuple[str, ast.expr | None]]:
+    """Yield each name a scope binds, with the value of a plain assignment.
+
+    Imports are left out, because :mod:`hecate.namespaces` records them.
+
+    Parameters
+    ----------
+    body : list[ast.stmt]
+        The statements of a module or a class.
+    definitions : bool
+        Whether to include the names of functions and classes.
+
+    Yields
+    ------
+    tuple[str, ast.expr | None]
+        The name, and the value when one plain assignment gives it.
+    """
+    nodes = [*own_nodes(body)]
+    skipped = {id(inner) for node in nodes for inner in _inert_targets(node)}
+    if not definitions:
+        skipped |= {id(node) for node in nodes if isinstance(node, _DEFINITIONS)}
+    for node in nodes:
+        name, value = _bound_by(node)
+        if name is not None and id(node) not in skipped:
+            yield name, value
+
+
+def _bound_by(node: ast.AST) -> tuple[str | None, ast.expr | None]:
+    """Return the name one node binds, with the value of a plain assignment."""
+    alias = plain_assignment(node)
+    if alias is not None:
+        return alias[0].id, alias[1]
+    if isinstance(node, _DEFINITIONS):
+        return _defined_name(node), None
+    return bound_name(node), None
+
+
+def _inert_targets(node: ast.AST) -> cabc.Iterator[ast.AST]:
+    """Yield targets that bind nothing here, or that their statement covers."""
+    if isinstance(node, ast.comprehension):
+        yield from ast.walk(node.target)
+    elif isinstance(node, ast.AnnAssign):
+        yield node.target
+    elif (alias := plain_assignment(node)) is not None:
+        yield alias[0]
+
+
+def branch_names(body: list[ast.stmt]) -> cabc.Iterator[str]:
+    """Yield the names that only some path through a scope binds.
+
+    Parameters
+    ----------
+    body : list[ast.stmt]
+        The statements of a module or a class.
+
+    Yields
+    ------
+    str
+        A name that a branch, a loop or a ``try`` statement binds.
+    """
+    branches = [*_branching(body)]
+    yield from (name for name, _ in statement_names(branches))
+    for node in own_nodes(branches):
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            yield from imported_names(node)
+
+
+def _branching(body: list[ast.stmt]) -> cabc.Iterator[ast.stmt]:
+    """Yield the outermost statements whose suites may not run."""
+    for statement in body:
+        if isinstance(statement, _BRANCHING):
+            yield statement
+        elif isinstance(statement, ast.With | ast.AsyncWith):
+            yield from _branching(statement.body)
+
+
+def imported_names(node: ast.Import | ast.ImportFrom) -> list[str]:
+    """Return every name that an import statement binds.
+
+    Parameters
+    ----------
+    node : ast.Import | ast.ImportFrom
+        The import statement.
+
+    Returns
+    -------
+    list[str]
+        The names, or ``*`` for a wildcard.
+    """
+    return [alias.asname or alias.name.partition(".")[0] for alias in node.names]
+
+
+def _defined_name(
+    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
+) -> str | None:
+    """Return the name a definition binds, ignoring ``typing.overload`` stubs."""
+    decorators = {
+        ast.unparse(item).rsplit(".", maxsplit=1)[-1] for item in node.decorator_list
+    }
+    return None if "overload" in decorators else node.name
+
+
+def plain_assignment(node: ast.AST) -> tuple[ast.Name, ast.expr] | None:
+    """Return the parts of an assignment to one plain name.
+
+    Parameters
+    ----------
+    node : ast.AST
+        The statement to examine.
+
+    Returns
+    -------
+    tuple[ast.Name, ast.expr] | None
+        The target and the value, or ``None`` for any other statement.
+    """
+    match node:
+        case ast.Assign(targets=[ast.Name() as target], value=value):
+            return target, value
+        case ast.AnnAssign(target=ast.Name() as target, value=ast.expr() as value):
+            return target, value
+        case ast.NamedExpr(target=target, value=value):
+            return target, value
+        case _:
+            return None

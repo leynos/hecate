@@ -12,9 +12,9 @@ import itertools
 import typing as typ
 
 from .bound_names import bound_name
-from .call_index import own_nodes, plain_assignment
 from .call_refs import InstanceRef, Opaque, Ref
 from .imports import resolve_import_from
+from .scope_names import own_nodes, parameters, plain_assignment
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -45,6 +45,7 @@ class LocalNames:
         self._index = index
         self._imported = imported
         self._known: dict[FunctionInfo, dict[str, Local]] = {}
+        self._globals: dict[FunctionInfo, set[str]] = {}
 
     def of(self, function: FunctionInfo) -> dict[str, Local]:
         """Return what each local name holds, or Opaque when it varies.
@@ -63,6 +64,26 @@ class LocalNames:
             self._known[function] = self._bind(function)
         return self._known[function]
 
+    def is_global(self, name: str, function: FunctionInfo) -> bool:
+        """Return whether a function takes a name from the module directly.
+
+        Parameters
+        ----------
+        name : str
+            The name to look up.
+        function : FunctionInfo
+            The function to examine.
+
+        Returns
+        -------
+        bool
+            ``True`` when a ``global`` statement lists the name.
+        """
+        if function not in self._globals:
+            nodes = own_nodes(function.node.body)
+            self._globals[function] = _names_declared(nodes, (ast.Global,))
+        return name in self._globals[function]
+
     def _bind(self, function: FunctionInfo) -> dict[str, Local]:
         """Index parameters and every binding in a function's own scope."""
         nodes = list(own_nodes(function.node.body))
@@ -78,11 +99,11 @@ class LocalNames:
 
     def _parameters(self, function: FunctionInfo) -> cabc.Iterator[tuple[str, Local]]:
         """Yield each parameter, of which only a method's receiver is known."""
-        value = self._receiver(function) or Opaque()
-        for node in ast.walk(function.node.args):
-            if isinstance(node, ast.arg):
-                yield node.arg, value
-                value = Opaque()
+        arguments = function.node.args
+        receiver = [*arguments.posonlyargs, *arguments.args][:1]
+        for node in parameters(arguments):
+            known = self._receiver(function) if node in receiver else None
+            yield node.arg, known or Opaque()
 
     def _receiver(self, function: FunctionInfo) -> Ref | None:
         """Return what a method's first parameter holds."""

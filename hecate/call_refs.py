@@ -37,6 +37,13 @@ class ExternalRef:
     name: str
 
 
+#: What a name holds if the branch that binds it did not run. Using it raises
+#: ``NameError``, so it leads nowhere, unlike an ``Opaque`` value.
+UNBOUND = ExternalRef("unbound name")
+#: What the name of ``functools.partial`` resolves to.
+PARTIAL = (ExternalRef("functools.partial"),)
+
+
 @dc.dataclass(frozen=True, slots=True)
 class InstanceRef:
     """An instance of a scanned class.

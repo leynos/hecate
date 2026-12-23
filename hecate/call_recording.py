@@ -118,7 +118,7 @@ class SiteRecorder:
                     case FunctionInfo() | ClassInfo():
                         self.append(ref, use, node)
                     case InstanceRef(cls=cls):
-                        method = self._resolver.method(cls, "__call__")
+                        method = self._resolver.hierarchy.method(cls, "__call__")
                         if method is not None:
                             self.append(method, use, node)
                     case Opaque(attribute=attribute):
@@ -137,7 +137,7 @@ class SiteRecorder:
                 self.append(candidate, use, node)
             # The method may also be one that a scanned class inherits from a
             # class outside the scan, as when Thread.start() calls run().
-            for hook in self._resolver.hooks:
+            for hook in self._resolver.hierarchy.hooks:
                 self.append(hook, Use.REFER, node)
 
     def append(

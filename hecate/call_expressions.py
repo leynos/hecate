@@ -11,12 +11,13 @@ import ast
 import contextlib
 import typing as typ
 
-from .call_conditions import evaluate, has_items, links, typing_guards
-from .call_index import ClassInfo, FunctionInfo, own_nodes
+from .call_conditions import evaluate, links, typing_guards
+from .call_index import ClassInfo, FunctionInfo
 from .call_recording import SiteRecorder
 from .call_refs import ExternalRef, Scope
 from .call_sites import ANY_OUTCOME, EXITS, Reach, Use, argument_uses, defaults
 from .obligations import Branch
+from .scope_names import own_nodes
 from .settled_names import SettledNames
 
 if typ.TYPE_CHECKING:
@@ -25,8 +26,6 @@ if typ.TYPE_CHECKING:
     from .call_refs import Ref
     from .call_resolution import Resolver
     from .call_sites import CallSite, Outcome
-
-type _Comprehension = ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
 
 #: Uses that run methods of the value, which can raise.
 _RAISING_USES = frozenset({Use.AWAIT, Use.ENTER, Use.ENTER_ASYNC, Use.ITERATE})
@@ -65,8 +64,6 @@ class ExpressionWalker:
         self._assumed = {**typing_guards(nodes, resolver, self._scope), **assumed}
         self._ends = ends
         self._raises: list[Reach] = []
-        self._yields: list[Reach] = []
-        self._is_entry = False
         self._recorder = SiteRecorder(resolver)
         self._names = SettledNames(resolver, function)
 
@@ -191,19 +188,6 @@ class ExpressionWalker:
         """Await the operand, whatever happens to its result."""
         self._expression(node.value, Use.AWAIT)
 
-    def _yield(self, node: ast.Yield | ast.YieldFrom, _use: Use) -> None:
-        """Pass values out, which ends the walk of what entry runs."""
-        is_delegating = isinstance(node, ast.YieldFrom)
-        use = Use.ITERATE if is_delegating else Use.FORWARD
-        begun = [] if node.value is None else self._enter(node.value, use)
-        self._yields.append(self._recorder.reach)
-        if self._is_entry:
-            self._limit(Reach.NO)
-        # The caller can throw an exception in when it resumes the generator.
-        self._may_raise()
-        if is_delegating:
-            self._finish(begun)
-
     def _either(self, node: ast.IfExp, use: Use) -> None:
         """Walk each arm of a conditional expression that can be chosen."""
         self._expression(node.test, Use.CALL)
@@ -260,68 +244,6 @@ class ExpressionWalker:
         self._expression(node.value, use)
         self._names.bind(node.target.id, node.value)
 
-    def _comprehension(self, node: _Comprehension, use: Use) -> None:
-        """Walk a comprehension, whose body a generator expression defers."""
-        # Python evaluates the first iterable at once. The rest of a generator
-        # expression runs only when something iterates it.
-        is_generator = isinstance(node, ast.GeneratorExp)
-        is_deferred = is_generator and use is not Use.ITERATE
-        source = node.generators[0].iter
-        begun = self._enter(source, Use.FORWARD if is_deferred else Use.ITERATE)
-        exits = [] if has_items(source) and not is_deferred else [self._recorder.reach]
-        with self._deferred() if is_deferred else self._path(exits):
-            skips = self._clauses(node, begun)
-            # A consumer of a generator expression decides whether to go on
-            # after an item, but not after one that a filter rejects.
-            if is_generator:
-                exits.append(self._recorder.reach)
-            else:
-                skips.append(self._recorder.reach)
-            self._join(skips)
-            self._finish(begun)
-        self._join(exits)
-
-    def _clauses(self, node: _Comprehension, begun: list[CallSite]) -> list[Reach]:
-        """Walk clauses in order, stopping where no item can get any further."""
-        # Return how surely control gets to each point that goes on to another
-        # item without producing one. Add to ``begun`` what the clauses iterate.
-        skips: list[Reach] = []
-        with contextlib.ExitStack() as conditions:
-            for position, clause in enumerate(node.generators):
-                if position:
-                    begun.extend(self._enter(clause.iter, Use.ITERATE))
-                    if not has_items(clause.iter):
-                        skips.append(self._recorder.reach)
-                if not self._can_pass(clause, conditions, skips):
-                    self._limit(Reach.NO)
-                    break
-            self._children(node, Use.FORWARD)
-        return skips
-
-    def _can_pass(
-        self,
-        clause: ast.comprehension,
-        conditions: contextlib.ExitStack,
-        skips: list[Reach],
-    ) -> bool:
-        """Walk one clause and return whether any item can get past it."""
-        if has_items(clause.iter) is False:
-            return False
-        self._each([clause.target])
-        return all(self._filter(test, conditions, skips) for test in clause.ifs)
-
-    def _filter(
-        self, test: ast.expr, conditions: contextlib.ExitStack, skips: list[Reach]
-    ) -> bool:
-        """Walk one filter and return whether any item can pass it."""
-        self._expression(test, Use.CALL)
-        truth = evaluate(test, self._assumed)
-        if not truth:
-            skips.append(self._recorder.reach)
-        branch = Branch(ast.unparse(test), value=True, line=test.lineno)
-        conditions.enter_context(self._recorder.branch(branch))
-        return truth is not False
-
     def _lambda(self, node: ast.Lambda, _use: Use) -> None:
         """Walk the defaults, then a deferred body that may never run."""
         self._each(defaults(node.args))
@@ -363,15 +285,11 @@ class ExpressionWalker:
 _EXPRESSIONS: dict[typ.Any, cabc.Callable[[ExpressionWalker, typ.Any, Use], None]] = {
     ast.Call: ExpressionWalker._call,
     ast.Await: ExpressionWalker._await,
-    (ast.Yield, ast.YieldFrom): ExpressionWalker._yield,
     ast.IfExp: ExpressionWalker._either,
     ast.BoolOp: ExpressionWalker._connective,
     ast.NamedExpr: ExpressionWalker._walrus,
     ast.Dict: ExpressionWalker._dict,
     ast.Compare: ExpressionWalker._compare,
     ast.Lambda: ExpressionWalker._lambda,
-    (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp): (
-        ExpressionWalker._comprehension
-    ),
     (ast.Name, ast.Attribute): ExpressionWalker._reference,
 }

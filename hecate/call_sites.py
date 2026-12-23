@@ -90,6 +90,8 @@ class Outcome(typ.NamedTuple):
         How surely the call raises an exception.
     yields : Reach
         How surely the body gets to a ``yield``.
+    passes : Reach
+        How surely the body ends normally without getting to a ``yield``.
     resumes : Reach
         How surely the body ends normally after a ``yield``.
     suppresses : Reach
@@ -99,6 +101,7 @@ class Outcome(typ.NamedTuple):
     returns: Reach
     raises: Reach
     yields: Reach = Reach.NO
+    passes: Reach = Reach.NO
     resumes: Reach = Reach.NO
     suppresses: Reach = Reach.NO
 
@@ -267,8 +270,8 @@ def _first_argument_use(names: set[str], use: Use) -> Use:
     if names & _CONSUMERS:
         return Use.ITERATE
     for name in names:
-        if use is Use.AWAIT and name in _AWAITED_RUNNERS:
-            return Use.AWAIT
+        if use in {Use.AWAIT, Use.SCHEDULE} and name in _AWAITED_RUNNERS:
+            return use
         if name in _RUNNERS:
             return _RUNNERS[name]
     return Use.FORWARD

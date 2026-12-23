@@ -267,13 +267,16 @@ and of several origins.
 returns before parsing anything when the configuration declares no obligation.
 Otherwise `call_index.py` records every definition, and `call_resolution.py`
 follows a called expression to one of them, with help from `call_locals.py` for
-the names a function binds. `call_flow.py` walks a function in statement order,
-`call_contexts.py` walks its `with` statements and `call_expressions.py` its
-expressions, and together they yield a `CallSite` for each reachable use.
-`call_returns.py` finds the helpers that never return, so that nothing after a
-call to one counts. `call_graph.py` adds which function bodies a use runs.
-`call_recording.py` turns each resolved callee into sites, and
-`settled_names.py` tracks which local bindings must have run before a use.
+the names a function binds and `call_hierarchy.py` for the bases of a class.
+`scope_names.py` lists what one scope binds and which bindings depend on a
+branch. `call_flow.py` walks a function in statement order, `call_iteration.py`
+walks comprehensions and `yield` expressions, `call_contexts.py` walks its
+`with` statements and `call_expressions.py` its expressions, and together they
+yield a `CallSite` for each reachable use. `call_returns.py` finds the helpers
+that never return, so that nothing after a call to one counts. `call_graph.py`
+adds which function bodies a use runs. `call_recording.py` turns each resolved
+callee into sites, and `settled_names.py` tracks which local bindings must have
+run before a use.
 
 Keep one rule when extending these modules: a site is certain only if the
 source leaves no other possibility. Return `Opaque` for anything else.

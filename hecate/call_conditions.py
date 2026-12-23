@@ -249,6 +249,8 @@ def condition_keys(nodes: cabc.Iterable[ast.AST]) -> set[str]:
                 | ast.Assert(test=test)
             ):
                 keys.update(_parts(test))
+            case ast.Match(subject=subject):
+                keys.update(_parts(subject))
             case ast.match_case(guard=ast.expr() as guard):
                 keys.update(_parts(guard))
             case ast.comprehension(ifs=filters):
@@ -263,5 +265,7 @@ def _parts(expression: ast.expr) -> cabc.Iterator[str]:
     """Yield a condition and the operands of its connectives."""
     core, _ = normalize(expression)
     yield ast.unparse(core)
+    if isinstance(core, ast.NamedExpr):
+        yield from _parts(core.value)
     for operand in _operands(core):
         yield from _parts(operand)

@@ -12,8 +12,8 @@ import contextlib
 import itertools
 import typing as typ
 
-from .call_index import plain_assignment
-from .call_refs import Opaque, Scope
+from .call_refs import PARTIAL, Opaque, Scope
+from .scope_names import imported_names, parameters, plain_assignment
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -44,9 +44,8 @@ class SettledNames:
         self._scope = Scope(function.module, function)
         self._numbers = itertools.count()
         self._region: tuple[int, ...] = ()
-        arguments = ast.walk(function.node.args)
         self._bound: dict[str, tuple[int, ...]] = {
-            node.arg: () for node in arguments if isinstance(node, ast.arg)
+            node.arg: () for node in parameters(function.node.args)
         }
 
     @contextlib.contextmanager
@@ -94,8 +93,8 @@ class SettledNames:
         match expression:
             case ast.Name(id=name):
                 return self._is_settled(name)
-            case ast.Call(func=func, args=[wrapped, *_]) if self._resolver.is_partial(
-                func, self._scope
+            case ast.Call(func=func, args=[wrapped, *_]) if (
+                self._resolver.resolve(func, self._scope) == PARTIAL
             ):
                 return self.covers(func) and self.covers(wrapped)
             case ast.Attribute(value=inner) | ast.Call(func=inner):
@@ -105,39 +104,19 @@ class SettledNames:
 
     def _is_settled(self, name: str) -> bool:
         """Return whether a name certainly has its indexed value here."""
-        function: FunctionInfo | None = self._function
-        nested = self._function
-        while function is not None:
-            value = self._resolver.locals(function).get(name)
-            if value is not None:
-                break
-            nested, function = function, function.parent
-        else:
+        found = self._resolver.binding(name, self._function)
+        if found is None or isinstance(found[1], Opaque):
             return True
-        if isinstance(value, Opaque):
-            return True
+        function, _ = found
         if function is not self._function:
+            nested = self._function
+            while nested.parent not in {function, None}:
+                nested = nested.parent
             return name in _bound_before(
                 function, nested, self._resolver.locals(function)
             )
         region = self._bound.get(name)
         return region is not None and self._region[: len(region)] == region
-
-
-def imported_names(node: ast.Import | ast.ImportFrom) -> list[str]:
-    """Return every name that an import statement binds.
-
-    Parameters
-    ----------
-    node : ast.Import | ast.ImportFrom
-        The import statement.
-
-    Returns
-    -------
-    list[str]
-        The names, or ``*`` for a wildcard.
-    """
-    return [alias.asname or alias.name.partition(".")[0] for alias in node.names]
 
 
 def _bound_before(
@@ -147,9 +126,7 @@ def _bound_before(
     # Only the outermost suite counts, up to and including the nested
     # definition. Nothing here tells when the nested function runs, so a name
     # bound in a branch or further down is never settled inside it.
-    settled = {
-        node.arg for node in ast.walk(function.node.args) if isinstance(node, ast.arg)
-    }
+    settled = {node.arg for node in parameters(function.node.args)}
     for node in function.node.body:
         if node.lineno > nested.node.lineno:
             break

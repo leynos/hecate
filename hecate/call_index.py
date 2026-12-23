@@ -11,6 +11,7 @@ import ast
 import dataclasses as dc
 import typing as typ
 
+from .scope_names import branch_names, own_nodes, statement_names
 from .source import parse_source
 
 if typ.TYPE_CHECKING:
@@ -20,8 +21,6 @@ if typ.TYPE_CHECKING:
     from .imports import DiscoveredModule, Discovery
 
 type FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
-
-_NESTED_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 
 
 @dc.dataclass(frozen=True, slots=True, eq=False)
@@ -92,6 +91,9 @@ class CallIndex:
         Attribute names that a class or an assignment gives a value.
     rebound : set[str]
         Module names whose value depends on control flow or on a call.
+    conditional : set[str]
+        Module names and methods whose definition may not be in place, because
+        a branch holds it or another statement replaces the method.
     """
 
     functions: dict[str, FunctionInfo] = dc.field(default_factory=dict)
@@ -100,6 +102,7 @@ class CallIndex:
     by_name: dict[str, list[FunctionInfo]] = dc.field(default_factory=dict)
     fields: set[str] = dc.field(default_factory=set)
     rebound: set[str] = dc.field(default_factory=set)
+    conditional: set[str] = dc.field(default_factory=set)
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -110,27 +113,6 @@ class _Container:
     source: DiscoveredModule
     owner: ClassInfo | None = None
     parent: FunctionInfo | None = None
-
-
-def own_nodes(roots: cabc.Iterable[ast.AST]) -> cabc.Iterator[ast.AST]:
-    """Yield nodes in source order without entering a nested scope's body.
-
-    Parameters
-    ----------
-    roots : cabc.Iterable[ast.AST]
-        The nodes to start from.
-
-    Yields
-    ------
-    ast.AST
-        A node. A nested definition is yielded, because it binds a name.
-    """
-    pending = list(roots)[::-1]
-    while pending:
-        node = pending.pop()
-        yield node
-        if not isinstance(node, _NESTED_SCOPES):
-            pending.extend([*ast.iter_child_nodes(node)][::-1])
 
 
 def build_call_index(discoveries: tuple[Discovery, ...]) -> CallIndex:
@@ -175,53 +157,16 @@ def _index_module(index: CallIndex, source: DiscoveredModule) -> None:
 
 
 def _index_module_names(index: CallIndex, tree: ast.Module, module: str) -> None:
-    """Record module aliases and the names that more than one statement binds."""
+    """Record module aliases, and the names whose value is in doubt."""
     bound: set[str] = set()
-    for node in own_nodes(tree.body):
-        alias = plain_assignment(node)
-        name = _defined_name(node) if alias is None else alias[0].id
-        if name is None:
-            continue
+    for name, value in statement_names(tree.body):
         qualified = f"{module}.{name}"
         if qualified in bound:
             index.rebound.add(qualified)
         bound.add(qualified)
-        if alias is not None:
-            index.aliases[qualified] = alias[1]
-
-
-def _defined_name(node: ast.AST) -> str | None:
-    """Return the name a definition binds, ignoring ``typing.overload`` stubs."""
-    if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-        return None
-    decorators = {
-        ast.unparse(item).rsplit(".", maxsplit=1)[-1] for item in node.decorator_list
-    }
-    return None if "overload" in decorators else node.name
-
-
-def plain_assignment(node: ast.AST) -> tuple[ast.Name, ast.expr] | None:
-    """Return the parts of an assignment to one plain name.
-
-    Parameters
-    ----------
-    node : ast.AST
-        The statement to examine.
-
-    Returns
-    -------
-    tuple[ast.Name, ast.expr] | None
-        The target and the value, or ``None`` for any other statement.
-    """
-    match node:
-        case ast.Assign(targets=[ast.Name() as target], value=value):
-            return target, value
-        case ast.AnnAssign(target=ast.Name() as target, value=ast.expr() as value):
-            return target, value
-        case ast.NamedExpr(target=target, value=value):
-            return target, value
-        case _:
-            return None
+        if value is not None:
+            index.aliases[qualified] = value
+    index.conditional.update(f"{module}.{name}" for name in branch_names(tree.body))
 
 
 def _class_fields(body: list[ast.stmt]) -> cabc.Iterator[str]:
@@ -277,3 +222,6 @@ def _index_class(index: CallIndex, node: ast.ClassDef, container: _Container) ->
         info.name, container.source, owner=info, parent=container.parent
     )
     _index_body(index, node.body, nested)
+    replaced = (name for name, _ in statement_names(node.body, definitions=False))
+    doubtful = {*branch_names(node.body), *replaced} & info.methods.keys()
+    index.conditional.update(info.methods[name].name for name in doubtful)
