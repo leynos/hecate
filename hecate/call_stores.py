@@ -54,6 +54,25 @@ class Store(typ.NamedTuple):
     method: str = ""
 
 
+class Source(typ.NamedTuple):
+    """A place that reads an attribute.
+
+    Attributes
+    ----------
+    node : ast.Attribute
+        The attribute, with the object that supplies it.
+    module : str
+        The module that reads it.
+    receiver : ast.ClassDef | None
+        For a call such as ``Base.close(self)``, the class whose instance the
+        method receives.
+    """
+
+    node: ast.Attribute
+    module: str
+    receiver: ast.ClassDef | None
+
+
 def attribute_stores(tree: ast.Module) -> cabc.Iterator[Store]:
     """Yield each attribute that a module assigns or deletes.
 
@@ -71,37 +90,38 @@ def attribute_stores(tree: ast.Module) -> cabc.Iterator[Store]:
         node: (cls, "" if "classmethod" in _decorators(method) else method.name)
         for cls, method, first in _bound_methods(tree)
         for node in own_nodes(method.body)
-        if _is_named(_stored_on(node), first)
+        if (stored := _assignment(node)) and _is_named(stored[0], first)
     }
     for node in ast.walk(tree):
-        name = _stored_name(node)
-        if name is not None:
-            yield Store(name, *owners.get(node, ()))
+        stored = _assignment(node)
+        if stored is not None:
+            yield Store(stored[1], *owners.get(node, ()))
 
 
-def method_sources(tree: ast.Module) -> cabc.Iterator[ast.Attribute]:
+def method_sources(tree: ast.Module, module: str) -> cabc.Iterator[Source]:
     """Yield each attribute that a module reads.
 
     Parameters
     ----------
     tree : ast.Module
         The module's syntax tree.
+    module : str
+        The module's dotted name.
 
     Yields
     ------
-    ast.Attribute
-        The attribute. Calls such as ``Base.close(self)`` are left out, because
-        they pass the method its own instance.
+    Source
+        The attribute, and where it is read.
     """
-    own_calls = {
-        node.func
-        for _, method, first in _bound_methods(tree)
+    receivers = {
+        node.func: cls
+        for cls, method, first in _bound_methods(tree)
         for node in own_nodes(method.body)
         if isinstance(node, ast.Call) and _is_named(next(iter(node.args), None), first)
     }
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node not in own_calls:
-            yield node
+        if isinstance(node, ast.Attribute):
+            yield Source(node, module, receivers.get(node))
 
 
 def _bound_methods(
@@ -143,27 +163,28 @@ def _is_named(node: ast.AST | None, name: str) -> bool:
     return isinstance(node, ast.Name) and node.id == name
 
 
-def _stored_on(node: ast.AST) -> ast.AST | None:
-    """Return the object on which a node sets an attribute."""
+def _assignment(node: ast.AST) -> tuple[ast.expr, str] | None:
+    """Return the object on which a node sets an attribute, and the name."""
     match node:
-        case ast.Attribute(value=value, ctx=ast.Store() | ast.Del()):
-            return value
-        case ast.Call(args=[value, *_]):
-            return value
-        case _:
-            return None
-
-
-def _stored_name(node: ast.AST) -> str | None:
-    """Return the name of the attribute that a node sets."""
-    match node:
-        case ast.Attribute(attr=name, ctx=ast.Store() | ast.Del()):
-            return name
+        case ast.Attribute(value=value, attr=name, ctx=ast.Store() | ast.Del()):
+            return value, name
+        case ast.Subscript(
+            value=ast.Attribute(value=value, attr="__dict__")
+            | ast.Call(func=ast.Name(id="vars"), args=[value]),
+            slice=ast.Constant(value=str() as name),
+            ctx=ast.Store() | ast.Del(),
+        ):
+            return value, name
+        case ast.Call(
+            func=ast.Attribute(value=value, attr="__setattr__" | "__delattr__"),
+            args=[ast.Constant(value=str() as name), *_],
+        ):
+            return value, name
         case ast.Call(
             func=ast.Name(id="setattr" | "delattr")
             | ast.Attribute(attr="setattr" | "delattr" | "__setattr__" | "__delattr__"),
-            args=[_, ast.Constant(value=str() as name), *_],
+            args=[value, ast.Constant(value=str() as name), *_],
         ):
-            return name
+            return value, name
         case _:
             return None

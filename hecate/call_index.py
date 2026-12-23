@@ -11,7 +11,7 @@ import ast
 import dataclasses as dc
 import typing as typ
 
-from .call_stores import Store, attribute_stores, method_sources
+from .call_stores import Source, Store, attribute_stores, method_sources
 from .scope_names import branch_names, own_nodes, statement_names
 from .source import parse_source
 
@@ -110,8 +110,8 @@ class CallIndex:
         Attribute names that a class or an assignment gives a value.
     stores : dict[str, set[Store]]
         The assignments to each attribute name.
-    sources : dict[str, list[tuple[ast.expr, str]]]
-        What each attribute name is read from, and the module that reads it.
+    sources : dict[str, list[Source]]
+        The places that read each attribute name.
     rebound : set[str]
         Module names whose value depends on control flow or on a call.
     conditional : set[str]
@@ -125,7 +125,7 @@ class CallIndex:
     by_name: dict[str, list[FunctionInfo]] = dc.field(default_factory=dict)
     fields: set[str] = dc.field(default_factory=set)
     stores: dict[str, set[Store]] = dc.field(default_factory=dict)
-    sources: dict[str, list[tuple[ast.expr, str]]] = dc.field(default_factory=dict)
+    sources: dict[str, list[Source]] = dc.field(default_factory=dict)
     rebound: set[str] = dc.field(default_factory=set)
     conditional: set[str] = dc.field(default_factory=set)
 
@@ -174,8 +174,8 @@ def _index_module(index: CallIndex, source: DiscoveredModule) -> None:
     for store in attribute_stores(tree):
         index.stores.setdefault(store.name, set()).add(store)
         index.fields.add(store.name)
-    for read in method_sources(tree):
-        index.sources.setdefault(read.attr, []).append((read.value, source.module))
+    for read in method_sources(tree, source.module):
+        index.sources.setdefault(read.node.attr, []).append(read)
     for node in ast.walk(tree):
         match node:
             case ast.Global(names=names):

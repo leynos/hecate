@@ -75,7 +75,7 @@ class ClassHierarchy:
         """Start with no class examined."""
         self._index = index
         self._resolve = resolve
-        self._stores = StoreReach(index, resolve)
+        self._stores = StoreReach(index, resolve, self._scanned)
         self._orders: dict[ClassInfo, tuple[Ref, ...]] = {}
 
     def method(self, cls: ClassInfo, name: str) -> Method | None:

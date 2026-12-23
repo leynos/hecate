@@ -12,6 +12,7 @@ from .call_index import CallIndex, ClassInfo
 from .call_refs import Scope
 
 if typ.TYPE_CHECKING:
+    import ast
     import collections.abc as cabc
 
     from .call_refs import Resolve
@@ -27,16 +28,20 @@ class StoreReach:
         Every definition in the scanned packages.
     resolve : Resolve
         Follows an expression to what it names.
+    scanned : cabc.Callable[[ClassInfo], list[ClassInfo]]
+        Returns a class and its scanned bases.
     """
 
     def __init__(
         self,
         index: CallIndex,
         resolve: Resolve,
+        scanned: cabc.Callable[[ClassInfo], list[ClassInfo]],
     ) -> None:
         """Start with no method examined."""
         self._index = index
         self._resolve = resolve
+        self._scanned = scanned
         self._unbound: dict[str, bool] = {}
 
     def may_hide(self, order: list[ClassInfo], stores: cabc.Iterable[Store]) -> bool:
@@ -67,8 +72,16 @@ class StoreReach:
         # ``Worker.patch(other)`` passes any object as the first parameter.
         if store.method not in self._unbound:
             self._unbound[store.method] = any(
-                isinstance(ref, ClassInfo)
-                for value, module in self._index.sources.get(store.method, ())
-                for ref in self._resolve(value, Scope(module))
+                isinstance(ref, ClassInfo) and not self._is_base(ref, source.receiver)
+                for source in self._index.sources.get(store.method, ())
+                for ref in self._resolve(source.node.value, Scope(source.module))
             )
         return self._unbound[store.method]
+
+    def _is_base(self, cls: ClassInfo, receiver: ast.ClassDef | None) -> bool:
+        """Return whether a method's receiver is certainly one of its instances."""
+        return receiver is not None and any(
+            cls in self._scanned(item)
+            for item in self._index.classes.values()
+            if item.node is receiver
+        )
