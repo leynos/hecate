@@ -14,23 +14,20 @@ from .call_refs import ExternalRef, Ref, Scope
 from .scope_names import own_nodes, parameters, statement_names
 
 if typ.TYPE_CHECKING:
-    import collections.abc as cabc
-
     from .call_index import FunctionInfo
-
-    type _Resolve = cabc.Callable[[ast.expr, Scope], tuple[Ref, ...]]
+    from .call_refs import Resolve
 
 _SUPER = (ExternalRef("builtins.super"),)
 
 
-def makes_instance(allocator: FunctionInfo, resolve: _Resolve) -> bool:
+def makes_instance(allocator: FunctionInfo, resolve: Resolve) -> bool:
     """Return whether every result of an allocator is visibly a new instance.
 
     Parameters
     ----------
     allocator : FunctionInfo
         The ``__new__`` method.
-    resolve : cabc.Callable[[ast.expr, Scope], tuple[Ref, ...]]
+    resolve : Resolve
         Follows an expression to what it names.
 
     Returns
@@ -57,7 +54,7 @@ def makes_instance(allocator: FunctionInfo, resolve: _Resolve) -> bool:
     )
 
 
-def _names_of_new_instances(allocator: FunctionInfo, resolve: _Resolve) -> set[str]:
+def _names_of_new_instances(allocator: FunctionInfo, resolve: Resolve) -> set[str]:
     """Return the local names that hold a new instance and nothing else."""
     bindings = list(statement_names(allocator.node.body))
     count = collections.Counter(name for name, _ in bindings)
@@ -68,7 +65,7 @@ def _names_of_new_instances(allocator: FunctionInfo, resolve: _Resolve) -> set[s
     }
 
 
-def _is_new(value: ast.expr | None, allocator: FunctionInfo, resolve: _Resolve) -> bool:
+def _is_new(value: ast.expr | None, allocator: FunctionInfo, resolve: Resolve) -> bool:
     """Return whether a value is what another ``__new__`` made for this class."""
     match value:
         case ast.Call(

@@ -126,6 +126,113 @@ def test_constructor_of_an_unsettled_base_is_not_ignored(
     assert call_outcome(tmp_path, source) == expected, source
 
 
+_PATCHES = {
+    "static-method": ("@staticmethod\ndef patch(worker): {}", "Other.patch(Child)"),
+    "unknown-decorator": ("@sys.wrap\ndef patch(worker): {}", "Other().patch(Child)"),
+    "wrapped-later": (
+        "def patch(worker): {}\npatch = staticmethod(patch)",
+        "Other().patch(Child)",
+    ),
+    "rebound-parameter": (
+        "def patch(worker, other):\n    worker = other\n    {}",
+        "Other().patch(Child)",
+    ),
+    "called-through-class": ("def patch(worker): {}", "Other.patch(Child)"),
+    "called-through-alias": ("def patch(worker): {}", "Alias.patch(Child)"),
+    "passed-through-class": ("def patch(worker): {}", "x(Other.patch, Child)"),
+}
+
+
+@pytest.mark.parametrize(
+    "store",
+    [
+        "worker.start = quiet",
+        "setattr(worker, 'start', quiet)",
+        "object.__setattr__(worker, 'start', quiet)",
+    ],
+    ids=["assignment", "setattr", "dunder"],
+)
+@pytest.mark.parametrize(("method", "call"), _PATCHES.values(), ids=_PATCHES)
+def test_method_can_patch_another_object(
+    tmp_path: Path, method: str, call: str, store: str
+) -> None:
+    """A method's first parameter is its own instance only if Python binds it."""
+    body = textwrap.indent(method.format(store), "    ")
+    source = (
+        "def quiet(*_): ...\nclass Root:\n    def start(self): target()\n"
+        f"class Child(Root): ...\nclass Other:\n{body}\nAlias = Other\n"
+        f"def run(x):\n    {call}\n    Child().start()\n"
+    )
+    assert call_outcome(tmp_path, source) == "unknown", source
+
+
+@pytest.mark.parametrize(
+    ("other", "expected"),
+    [
+        ("class Other:\n    def fit(self): self.start = print", "evidenced"),
+        (
+            (
+                "class Other:\n    def fit(self): self.start = print\n"
+                "class More(Other):\n    def fit(self): Other.fit(self)"
+            ),
+            "evidenced",
+        ),
+        (
+            (
+                "class Other:\n    @classmethod\n    def fit(cls): cls.start = print\n"
+                "Other.fit()"
+            ),
+            "evidenced",
+        ),
+        (
+            (
+                "class Other:\n    @property\n    def fit(self): ...\n"
+                "    @fit.setter\n    def fit(self, x): self.start = x"
+            ),
+            "evidenced",
+        ),
+        (
+            "class Other:\n    def fit(self): setattr(self, 'start', print)",
+            "evidenced",
+        ),
+        ("setattr(sys, 'start', print)", "unknown"),
+        ("setattr(sys, 'stop', print)", "evidenced"),
+        ("del Root.start", "unknown"),
+        ("delattr(Root, 'start')", "unknown"),
+    ],
+    ids=[
+        "instance",
+        "explicit-base-call",
+        "class-method",
+        "setter",
+        "setattr-instance",
+        "setattr",
+        "setattr-other-name",
+        "deleted",
+        "delattr",
+    ],
+)
+def test_assigned_attribute_hides_only_what_it_can(
+    tmp_path: Path, other: str, expected: str
+) -> None:
+    """An attribute set on a class's own instances leaves other classes alone."""
+    source = (
+        "class Root:\n    def start(self): target()\n"
+        f"class Child(Root): ...\n{other}\ndef run(x):\n    Child().start()\n"
+    )
+    assert call_outcome(tmp_path, source) == expected, source
+
+
+def test_metaclass_can_patch_its_classes(tmp_path: Path) -> None:
+    """A metaclass's first parameter is the class that it creates."""
+    source = (
+        "class Meta(type):\n    def __init__(cls, *_): cls.start = print\n"
+        "class Root(metaclass=Meta):\n    def start(self): target()\n"
+        "class Child(Root): ...\ndef run(x):\n    Child().start()\n"
+    )
+    assert call_outcome(tmp_path, source) == "unknown", source
+
+
 _CONSTRUCTORS = {
     "allocator-calls": ("def __new__(cls): target()", "evidenced"),
     "initializer-calls": ("def __init__(self): target()", "evidenced"),

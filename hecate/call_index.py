@@ -11,7 +11,7 @@ import ast
 import dataclasses as dc
 import typing as typ
 
-from .call_stores import attribute_stores
+from .call_stores import Store, attribute_stores, method_sources
 from .scope_names import branch_names, own_nodes, statement_names
 from .source import parse_source
 
@@ -108,9 +108,10 @@ class CallIndex:
         Functions and methods by unqualified name.
     fields : set[str]
         Attribute names that a class or an assignment gives a value.
-    stores : dict[str, set[ast.ClassDef | None]]
-        The classes whose methods assign each attribute name through ``self``,
-        and ``None`` for an assignment on any other object.
+    stores : dict[str, set[Store]]
+        The assignments to each attribute name.
+    sources : dict[str, list[tuple[ast.expr, str]]]
+        What each attribute name is read from, and the module that reads it.
     rebound : set[str]
         Module names whose value depends on control flow or on a call.
     conditional : set[str]
@@ -123,7 +124,8 @@ class CallIndex:
     aliases: dict[str, ast.expr] = dc.field(default_factory=dict)
     by_name: dict[str, list[FunctionInfo]] = dc.field(default_factory=dict)
     fields: set[str] = dc.field(default_factory=set)
-    stores: dict[str, set[ast.ClassDef | None]] = dc.field(default_factory=dict)
+    stores: dict[str, set[Store]] = dc.field(default_factory=dict)
+    sources: dict[str, list[tuple[ast.expr, str]]] = dc.field(default_factory=dict)
     rebound: set[str] = dc.field(default_factory=set)
     conditional: set[str] = dc.field(default_factory=set)
 
@@ -169,9 +171,11 @@ def _index_module(index: CallIndex, source: DiscoveredModule) -> None:
     tree = parse_source(source.source_path)
     _index_body(index, tree.body, _Container(source.module, source))
     _index_module_names(index, tree, source.module)
-    for name, cls in attribute_stores(tree):
-        index.stores.setdefault(name, set()).add(cls)
-        index.fields.add(name)
+    for store in attribute_stores(tree):
+        index.stores.setdefault(store.name, set()).add(store)
+        index.fields.add(store.name)
+    for read in method_sources(tree):
+        index.sources.setdefault(read.attr, []).append((read.value, source.module))
     for node in ast.walk(tree):
         match node:
             case ast.Global(names=names):

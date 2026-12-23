@@ -14,12 +14,15 @@ import functools
 import typing as typ
 
 from .call_allocation import makes_instance
+from .call_hiding import StoreReach
 from .call_index import CallIndex, ClassInfo, FunctionInfo
 from .call_order import merged
 from .call_refs import UNBOUND, ExternalRef, Opaque, Ref, Scope
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
+
+    from .call_refs import Resolve
 
 #: Bases outside the scan that define no method a scanned class could lack, and
 #: never call the methods that a subclass defines.
@@ -60,18 +63,19 @@ class ClassHierarchy:
     ----------
     index : CallIndex
         Every definition in the scanned packages.
-    resolve : cabc.Callable[[ast.expr, Scope], tuple[Ref, ...]]
+    resolve : Resolve
         Follows a base-class expression to what it names.
     """
 
     def __init__(
         self,
         index: CallIndex,
-        resolve: cabc.Callable[[ast.expr, Scope], tuple[Ref, ...]],
+        resolve: Resolve,
     ) -> None:
         """Start with no class examined."""
         self._index = index
         self._resolve = resolve
+        self._stores = StoreReach(index, resolve)
         self._orders: dict[ClassInfo, tuple[Ref, ...]] = {}
 
     def method(self, cls: ClassInfo, name: str) -> Method | None:
@@ -195,8 +199,8 @@ class ClassHierarchy:
         """Return whether something may hide what one base supplies to a class."""
         if name in item.assigned or item.methods[name].name in self._index.conditional:
             return True
-        stores = self._index.stores.get(name, set())
-        return None in stores or any(base.node in stores for base in self._scanned(cls))
+        stores = self._index.stores.get(name, ())
+        return bool(stores) and self._stores.may_hide(self._scanned(cls), stores)
 
     def _scanned(self, cls: ClassInfo) -> list[ClassInfo]:
         """Return a class and its scanned bases in resolution order."""

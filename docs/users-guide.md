@@ -397,6 +397,10 @@ applies to a `match` pattern that the source does not decide.
 - `__new__` and then `__init__` when a class is called. `__init__` counts only
   if `__new__` visibly returns a new instance. A special method that an
   assignment or a branch may replace is `unknown`.
+- Assigned attributes. `worker.start = quiet`, or `setattr()` with a literal
+  name, may hide any method called `start`, so calls to one become `unknown`.
+  An assignment that a method makes on its own instance affects only that class
+  and its subclasses. Hecate does not see a name that `setattr()` computes.
 - Coroutines when awaited or scheduled, generators when iterated, and context
   managers when entered. Calling one without that step does not run its body.
   The same holds for a generator expression that nothing iterates.

@@ -7,8 +7,13 @@ function or class stands for itself, and the types here cover everything else.
 from __future__ import annotations
 
 import dataclasses as dc
+import typing as typ
 
 from .call_index import ClassInfo, FunctionInfo
+
+if typ.TYPE_CHECKING:
+    import ast
+    import collections.abc as cabc
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -88,3 +93,7 @@ class Scope:
 
     module: str
     function: FunctionInfo | None = None
+
+
+#: Follows an expression in a scope to everything that it may name.
+type Resolve = cabc.Callable[[ast.expr, Scope], tuple[Ref, ...]]
