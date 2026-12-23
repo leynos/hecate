@@ -107,20 +107,20 @@ def _emit_check_output(
     print(output, end="")
 
 
-def _report_unmatched_ignores(
-    result: ArchitectureCheckResult, out: _OutputArgs, *, policy: ArchitecturePolicy
-) -> None:
-    """Name each unused exception, and any other check that needs attention."""
-    # An exception that only an assertion exercises counts as unmatched, so
-    # this path must not hide the assertion it affects. An unmet or undecided
-    # obligation has no other place to appear either.
+def _print_unmatched_ignores(result: ArchitectureCheckResult) -> None:
+    """Name each unused exception on stderr."""
     for unmatched_ignore in result.unmatched_ignores:
         print(f"hecate: unmatched ignore {unmatched_ignore}", file=sys.stderr)
-    has_failed_assertion = any(item.is_failure for item in result.assertions)
-    if has_failed_assertion or not all(
+
+
+def _has_unmet_requirement(result: ArchitectureCheckResult) -> bool:
+    """Return whether an assertion failed or an obligation lacks evidence."""
+    # An exception that only an assertion exercises counts as unmatched, so an
+    # early exit must not hide the assertion it affects. An unmet or undecided
+    # obligation has no other place to appear either.
+    return any(item.is_failure for item in result.assertions) or not all(
         item.is_evidenced for item in result.obligations
-    ):
-        _emit_check_output(result, out, policy=policy, passed=False)
+    )
 
 
 @app.command
@@ -186,7 +186,9 @@ def check(
         print(f"hecate: {error}", file=sys.stderr)
         return 2
     if out.fail_on_unmatched_ignore and result.unmatched_ignores:
-        _report_unmatched_ignores(result, out, policy=hecate_config.policy)
+        _print_unmatched_ignores(result)
+        if _has_unmet_requirement(result):
+            _emit_check_output(result, out, policy=hecate_config.policy, passed=False)
         return 2
     # The outcome is decided before rendering so the output can never show a
     # pass notice for a run that exits non-zero. Warnings are still rendered,

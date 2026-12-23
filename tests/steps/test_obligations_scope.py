@@ -7,8 +7,6 @@ import typing as typ
 
 import pytest
 
-from hecate.cli import main
-
 from .obligation_fixtures import (
     COLLECTOR,
     LOG,
@@ -63,33 +61,67 @@ reason = "Already removed."
 _CALLBACK = "async def collect(github, store):\n    await store()\n"
 
 
-@pytest.mark.parametrize(
+type _Case = tuple[str, str, dict[str, str]]
+
+_UNMET = pytest.mark.parametrize(
     "case",
     [
-        ("async def collect(github, store): ...\n", "", ("missing", "HEC004: ")),
-        (_CALLBACK, 'unknown = "warn"', ("unknown", "HEC004 (warning): ")),
+        (
+            "async def collect(github, store): ...\n",
+            "",
+            {"outcome": "missing", "mark": "HEC004: ", "detail": "no reachable path"},
+        ),
+        (
+            _CALLBACK,
+            'unknown = "warn"',
+            {
+                "outcome": "unknown",
+                "mark": "HEC004 (warning): ",
+                "detail": "a call to a value that the source does not identify",
+            },
+        ),
     ],
     ids=["failed", "warning"],
 )
-def test_unmatched_ignore_does_not_hide_the_obligation(
-    tmp_path: Path, capsys: CaptureFixture[str], case: tuple[str, str, tuple[str, str]]
-) -> None:
-    """Exit code 2 still comes with each obligation that is not evidenced."""
-    collector, toml, (outcome, marker) = case
-    write_app(tmp_path, collector)
+
+
+def _check_with_stale_exception(
+    root: Path, capsys: CaptureFixture[str], case: _Case, *flags: str
+) -> str:
+    """Return the report of a run that ends early on an unmatched exception."""
+    collector, toml, _ = case
+    write_app(root, collector)
     toml = obligation(*LOG[:2], toml) + _STALE
-    flag = "--fail-on-unmatched-ignore"
-    status, report = run_obligations(tmp_path, capsys, toml, flag)
-    assert status == 2, report
+    flags = ("--fail-on-unmatched-ignore", *flags)
+    status, report = run_obligations(root, capsys, toml, *flags)
+    if status != 2:
+        pytest.fail(f"exit code {status}, not 2:\n{report}")
+    return report
+
+
+@_UNMET
+def test_unmatched_ignore_does_not_hide_the_obligation(
+    tmp_path: Path, capsys: CaptureFixture[str], case: _Case
+) -> None:
+    """The report names the exception, and the obligation with its reason."""
+    report = _check_with_stale_exception(tmp_path, capsys, case)
+    expected = case[2]
     assert "hecate: unmatched ignore app.workers -> app.cli" in report, report
-    assert marker in report, report
-    config = str(tmp_path / "architecture.toml")
-    assert main(["check", "--config", config, flag, "--format=json"]) == 2, config
-    payload = json.loads(capsys.readouterr().out)
-    outcomes = [record["outcome"] for record in payload["obligations"]]
-    assert (payload["status"], outcomes) == ("failed", [outcome]), (
-        "JSON must carry the obligation that lacks evidence"
-    )
+    assert expected["mark"] in report, report
+    assert expected["detail"] in report, report
+
+
+@_UNMET
+def test_unmatched_ignore_keeps_the_obligation_in_json(
+    tmp_path: Path, capsys: CaptureFixture[str], case: _Case
+) -> None:
+    """Standard output holds one document with the outcome and its reason."""
+    report = _check_with_stale_exception(tmp_path, capsys, case, "--format=json")
+    payload = json.loads(report[: report.rindex("}") + 1])
+    (record,) = payload["obligations"]
+    expected = {name: case[2][name] for name in ("outcome", "detail")}
+    assert payload["status"] == "failed", payload
+    assert {name: record[name] for name in expected} == expected, record
 
 
 def test_unmatched_ignore_alone_prints_no_result(

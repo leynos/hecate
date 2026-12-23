@@ -12,21 +12,17 @@ import tempfile
 import typing as typ
 from pathlib import Path
 
-from discovery_fixtures import discover_package_roots
+from call_fixtures import Program, analyse
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from hecate.call_graph import CallGraph
-from hecate.call_index import CallIndex, FunctionInfo, build_call_index
-from hecate.call_resolution import Resolver
-from hecate.config import PackageRoot
-from hecate.namespaces import analyse_namespaces
 from hecate.obligations import Action
-from hecate.origins import build_origin_index
 from hecate.path_search import Goal, search_paths
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
+
+    from hecate.call_index import FunctionInfo
 
 type _Edge = tuple[int, int, str]
 
@@ -56,17 +52,10 @@ def _write(edges: list[_Edge]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _build(source: str) -> tuple[CallGraph, CallIndex]:
-    """Index one module and return its call graph without a mode."""
+def _analyse(edges: list[_Edge]) -> Program:
+    """Index the module for one graph."""
     with tempfile.TemporaryDirectory() as directory:
-        package = Path(directory) / "app"
-        package.mkdir()
-        (package / "__init__.py").write_text(source, encoding="utf-8")
-        roots = (PackageRoot("app", package),)
-        discoveries = discover_package_roots(roots)
-        origins = build_origin_index(roots, analyse_namespaces(discoveries))
-        index = build_call_index(discoveries)
-    return CallGraph(Resolver(index, origins), None), index
+        return analyse(Path(directory), _write(edges))
 
 
 def _distance(edges: cabc.Iterable[_Edge], start: int, end: int) -> int | None:
@@ -92,8 +81,9 @@ def test_search_finds_a_shortest_path_within_the_limit(
     edges: list[_Edge], ends: tuple[int, int], max_depth: int
 ) -> None:
     """Both searches agree with the distance over the edges they may follow."""
-    graph, index = _build(_write(edges))
-    root, target = (index.functions[f"app.f{node}"] for node in ends)
+    program = _analyse(edges)
+    graph = program.graph()
+    root, target = (program.index.functions[f"app.f{node}"] for node in ends)
     settled = [edge for edge in edges if edge[2] != "doubtful"]
     goal = Goal(target, Action.CALL, max_depth)
     found = {
@@ -115,8 +105,9 @@ def test_path_is_a_chain_from_the_root_to_the_target(
     edges: list[_Edge], ends: tuple[int, int]
 ) -> None:
     """Each step starts in the function that the step before it runs."""
-    graph, index = _build(_write(edges))
-    root, target = (index.functions[f"app.f{node}"] for node in ends)
+    program = _analyse(edges)
+    graph = program.graph()
+    root, target = (program.index.functions[f"app.f{node}"] for node in ends)
     path = search_paths(
         graph, root, Goal(target, Action.CALL, _SIZE + 1), settled=False
     ).path

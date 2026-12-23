@@ -111,6 +111,34 @@ _CONSTRUCTORS = {
         ),
         "unknown",
     ),
+    "allocator-can-fall-through": (
+        (
+            "def __new__(cls):\n    if False: return object.__new__(cls)\n"
+            "def __init__(self): target()"
+        ),
+        "unknown",
+    ),
+    "allocator-names-another-parent": (
+        (
+            "def __new__(cls): return super(Foreign, Foreign).__new__(cls)\n"
+            "def __init__(self): target()"
+        ),
+        "unknown",
+    ),
+    "allocator-yields": (
+        (
+            "def __new__(cls):\n    yield\n    return object.__new__(cls)\n"
+            "def __init__(self): target()"
+        ),
+        "unknown",
+    ),
+    "allocator-is-decorated": (
+        (
+            "@functools.wraps(quiet)\ndef __new__(cls): return object.__new__(cls)\n"
+            "def __init__(self): target()"
+        ),
+        "unknown",
+    ),
     "allocator-returns-another-type": (
         "def __new__(cls): return 0\ndef __init__(self): target()",
         "unknown",

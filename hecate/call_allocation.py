@@ -38,10 +38,16 @@ def makes_instance(allocator: FunctionInfo, resolve: _Resolve) -> bool:
     bool
         ``False`` when any ``return`` may give something else.
     """
+    # Falling off the end returns ``None``, and a decorator or a ``yield`` can
+    # make the call return anything.
     body = allocator.node.body
+    if allocator.node.decorator_list or not isinstance(body[-1], ast.Return):
+        return False
+    if any(isinstance(node, ast.Yield | ast.YieldFrom) for node in own_nodes(body)):
+        return False
     made = _names_of_new_instances(allocator, resolve)
     results = [node.value for node in own_nodes(body) if isinstance(node, ast.Return)]
-    return bool(results) and all(
+    return all(
         result.id in made
         if isinstance(result, ast.Name)
         else _is_new(result, allocator, resolve)
@@ -69,7 +75,9 @@ def _is_new(value: ast.expr | None, allocator: FunctionInfo, resolve: _Resolve) 
         ) if name == _class_name(allocator):
             scope = Scope(allocator.module, allocator)
             if isinstance(maker, ast.Call):
-                return resolve(maker.func, scope) == _SUPER
+                # With arguments, ``super`` can start from an unrelated class.
+                is_plain = not (maker.args or maker.keywords)
+                return is_plain and resolve(maker.func, scope) == _SUPER
             return all(_is_builtin(ref) for ref in resolve(maker, scope))
         case _:
             return False
