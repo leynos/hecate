@@ -36,6 +36,26 @@ def parse_assertions(
 
     Whether a selector still names something is a question about the source
     tree, so :func:`hecate.assertions.evaluate_assertions` answers it.
+
+    Parameters
+    ----------
+    data : dict[str, object]
+        The ``tool.hecate`` table.
+    path : Path
+        The configuration file, which errors name.
+    default_rule_id : str
+        The rule identifier the policy gives to forbidden imports.
+
+    Returns
+    -------
+    tuple[PolicyAssertion, ...]
+        The assertions, or an empty tuple when none is declared.
+
+    Raises
+    ------
+    ConfigError
+        If a table, key, or name is invalid, or ``default_rule_id`` is the
+        identifier reserved for assertions.
     """
     tables = _read_table_list(
         data.get("assertions", []), key="tool.hecate.assertions", path=path

@@ -27,10 +27,24 @@ def expand_statement(
 
     Every origin receives exactly one decision, so an absent diagnostic always
     means the edge was permitted rather than merely unexamined.
+
+    Parameters
+    ----------
+    statement : ImportStatement
+        The import as written.
+    origins : OriginIndex
+        Provenance for the scanned packages.
+
+    Returns
+    -------
+    collections.abc.Iterator[str]
+        The dotted names of the origins.
     """
-    if isinstance(statement, FromImport):
-        return expand_from(statement.target, statement.names, origins=origins)
-    return iter(origins.origins_for(statement.module))
+    match statement:
+        case FromImport(target=target, names=names):
+            return expand_from(target, names, origins=origins)
+        case _:
+            return iter(origins.origins_for(statement.module))
 
 
 def expand_from(
@@ -44,6 +58,20 @@ def expand_from(
     symbol edge is skipped only when it is unresolved for that same reason: a
     symbol that *does* resolve despite its parent is a real dependency, and
     dropping it would hide it from the policy.
+
+    Parameters
+    ----------
+    target : str
+        The absolute name of the module after ``from``.
+    names : tuple[str, ...]
+        The imported names, or ``("*",)`` for a wildcard.
+    origins : OriginIndex
+        Provenance for the scanned packages.
+
+    Yields
+    ------
+    str
+        The dotted name of each origin.
     """
     yield from origins.origins_for(target)
     if "*" in names:

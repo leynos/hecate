@@ -35,6 +35,8 @@ analysis can and cannot know.
 - [Local validation of GitHub Actions](
   local-validation-of-github-actions-with-act-and-pytest.md) covers black-box
   workflow testing with `act`.
+- [Repository layout](repository-layout.md) describes the tree and each module's
+  responsibility.
 - [Documentation style guide](documentation-style-guide.md) governs prose,
   Markdown, and diagram conventions.
 - [Scripting standards](scripting-standards.md) covers `uv`-scripted tooling.
@@ -237,6 +239,13 @@ assembly of the result.
 same `expand_from` and `decide_edge` functions that real imports use. It
 bypasses `classify_origin`, so a hypothetical edge adds no violation, coverage
 entry or matched ignore. `config_assertions.py` parses the tables.
+
+The evaluator takes the assertions, the policy and the origins, and never sees
+the configuration file. It names the entries behind a result with the
+`PolicyEntry` references in `policy_entries.py`. `policy_report.py` turns those
+into TOML keys and holds the text and JSON forms. A new kind of entry needs a
+`PolicyPart` member and a key in `policy_report.py`; a test fails if the key is
+missing. `tests/test_assertion_evaluation.py` runs the evaluator without a file.
 
 A target can reach several origins through re-exports. `_rank` selects the
 decision that speaks for all of them, putting any unexpected one first.
@@ -546,59 +555,8 @@ targeted opt-in exception for literal imports.
 
 ## Module layout
 
-The `hecate` package is flat: every module sits directly under `hecate/`, and
-each owns one concern. The layering runs from the two modules with no internal
-dependencies, through the analysis stages, to the orchestration and rendering
-modules at the top.
-
-### Module responsibilities
-
-| Module                 | Responsibility                                                        | Imports internally                                                                  |
-| ---------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `module_scope.py`      | Yield the statements that run at module scope, with nesting flags.    | none                                                                                |
-| `source.py`            | Read and parse one scanned file, reporting `SourceError`.             | none                                                                                |
-| `all_sequence.py`      | Evaluate a module's `__all__` sequence, or report it unknowable.      | `module_scope`                                                                      |
-| `config_helpers.py`    | Internal TOML readers and validators, reporting `ConfigError`.        | `policy`                                                                            |
-| `config_validation.py` | Apply policy validation rules and format their diagnostics.           | `config_helpers`, `policy`                                                          |
-| `diagnostics.py`       | Hold the stable, ordered diagnostic dataclasses and their JSON forms. | `policy`                                                                            |
-| `imports.py`           | Discover modules and collect dependencies.                            | `source`, `literal_imports`                                                         |
-| `literal_imports.py`   | Identify literal calls through unambiguous bindings.                  | None                                                                                |
-| `policy.py`            | Hold the validated group, allow-list, warn-list, and ignore model.    | `imports`                                                                           |
-| `namespaces.py`        | Model bindings and wildcard exports per module.                       | `all_sequence`, `imports`, `module_scope`, `source`                                 |
-| `origins.py`           | Resolve an import target to the modules that supply it.               | `namespaces`                                                                        |
-| `expansion.py`         | List the origins one written import reaches.                          | `imports`, `origins`                                                                |
-| `decisions.py`         | Decide one resolved edge against the policy without recording it.     | `origins`, `policy`                                                                 |
-| `classification.py`    | Record each decision about a real import as a diagnostic.             | `decisions`, `diagnostics`, `origins`, `policy`                                     |
-| `assertions.py`        | Evaluate named expectations about the policy.                         | `decisions`, `expansion`, `origins`, `policy`                                       |
-| `config_assertions.py` | Parse and validate the assertion tables.                              | `assertions`, `config_helpers`                                                      |
-| `module_coverage.py`   | Report discovered modules that no configured group claims.            | `diagnostics`, `policy`                                                             |
-| `config.py`            | Discover, parse, validate, and override the TOML configuration.       | `config_assertions`, `config_helpers`, `config_validation`, `diagnostics`, `policy` |
-| `output.py`            | Render text and JSON output.                                          | `checker`                                                                           |
-| `checker.py`           | Orchestrate the traversal and assemble the result.                    | `classification` (see below)                                                        |
-| `cli.py`               | Define the Cyclopts application and translate failures to exit codes. | `checker`, `config`, `imports`, `output`, `source`                                  |
-| `__init__.py`          | Publish the supported public API.                                     | `checker`, `cli`, `config`, `diagnostics`                                           |
-| `__main__.py`          | Run the CLI under `python -m hecate`.                                 | `cli`                                                                               |
-
-_Table 2: Module responsibilities and internal dependencies._
-
-`checker.py` imports `assertions`, `classification`, `config`, `diagnostics`,
-`expansion`, `imports`, `module_coverage`, `namespaces`, `origins`, and
-`policy`. The table names only `classification`, because that is the
-edge-classification entry point; the rest are the stages the orchestration
-sequences.
-
-Two modules are leaves at runtime by design: `module_scope.py` answers a
-question about the syntax tree, and `source.py` owns the only filesystem and
-parser boundary in the package. `config_validation.py` is not a leaf: it holds
-every policy validation rule, so it imports `config_helpers` for `ConfigError`,
-`_Loc`, and `_validate_dotted_strings`, and `policy` for `ShadowedPrefix` and
-`find_shadowed_prefixes`, all at runtime. Nothing in `hecate/` imports an
-adapter, a framework, or an optional dependency beyond `cyclopts`, which is the
-sole runtime dependency.
-
-The arrow from `config.py` to `diagnostics.py` exists for one constant:
-`UNCLASSIFIED_MODULE_RULE_ID`, which `_validate_rule_id` reserves so a policy
-cannot reuse the module pass's rule identifier for edge diagnostics.
+The [repository layout](repository-layout.md) describes the top-level paths and
+each module's responsibility and internal dependencies.
 
 ### Public API and entry points
 
@@ -790,7 +748,7 @@ evidence to the most end-to-end:
 | Ruff policy contracts | `tests/ruff_policy_contract/`                                  | yes                 | yes, via coverage |
 | CrossHair contracts   | `hecate/policy.py`, `hecate/diagnostics.py`                    | **no**              | **no**            |
 
-_Table 3: Test layers and where each one runs._
+_Table 2: Test layers and where each one runs._
 
 Mutation testing is deliberately absent from that table: it audits the suite
 rather than exercising the product, and it never runs as a pull-request gate.
@@ -1231,7 +1189,7 @@ when a tool is missing:
 | `typos-config-builder` | `make spelling`                          | no, pinned via `uv tool run` |
 | `mbake`                | CI's `mbake validate Makefile` step only | not used locally             |
 
-_Table 4: External tools not installed by `make build`._
+_Table 3: External tools not installed by `make build`._
 
 `mdtablefix` must be version 0.6.1 or later, because both formatting modes use
 `--git` and `--include-untracked`. `make spelling` does not require a `typos` or
@@ -1351,7 +1309,7 @@ is strong evidence of a green Continuous Integration (CI) run.
 | Makefile validation          | _(none)_                          | yes, `mbake validate Makefile`                     |
 | Mutation testing             | _(none)_                          | scheduled/manual, informational                    |
 
-_Table 5: Commit gates, local commands, and whether CI runs them._
+_Table 4: Commit gates, local commands, and whether CI runs them._
 
 ### Python gates
 

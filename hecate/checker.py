@@ -28,7 +28,11 @@ from .policy import ArchitecturePolicy
 
 @dc.dataclass(frozen=True, slots=True)
 class ArchitectureCheckResult:
-    """Result from checking configured package roots."""
+    """Result from checking configured package roots.
+
+    ``config_path`` is the file that declares the assertions, or an empty
+    string when the configuration did not come from one.
+    """
 
     violations: tuple[ArchitectureViolation, ...]
     ignored: tuple[IgnoredImportDiagnostic, ...] = ()
@@ -37,6 +41,7 @@ class ArchitectureCheckResult:
     unclassified_modules: tuple[UnclassifiedModuleDiagnostic, ...] = ()
     warnings: tuple[ArchitectureWarning, ...] = ()
     assertions: tuple[AssertionResult, ...] = ()
+    config_path: str = ""
 
     @property
     def ok(self) -> bool:
@@ -93,7 +98,10 @@ def check_architecture(config: HecateConfig) -> ArchitectureCheckResult:
             sorted(ctx.unclassified.values(), key=lambda item: item.identity())
         ),
         warnings=tuple(sorted(ctx.warnings.values(), key=lambda item: item.identity())),
-        assertions=evaluate_assertions(config, ctx.origins),
+        assertions=evaluate_assertions(
+            config.assertions, policy=config.policy, origins=ctx.origins
+        ),
+        config_path=str(config.source_path or ""),
     )
 
 

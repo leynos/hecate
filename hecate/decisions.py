@@ -41,6 +41,22 @@ def decide_edge(
     elsewhere. An unclaimed external target is out of scope. An allowed target
     is permitted before any ignore is consulted, which is what leaves a stale
     ignore detectable. A documented ignore then covers every other outcome.
+
+    Parameters
+    ----------
+    importer : str
+        The dotted name of the importing module.
+    imported : str
+        One resolved origin of the import.
+    policy : ArchitecturePolicy
+        The effective policy.
+    origins : OriginIndex
+        Provenance for the scanned packages.
+
+    Returns
+    -------
+    Decision
+        The outcome, the matched groups, and any exception that applied.
     """
     resolution = origins.resolve(imported)
     groups = (policy.group_for(importer), policy.group_for(imported))

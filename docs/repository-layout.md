@@ -1,0 +1,76 @@
+# Repository layout
+
+This document describes the main paths in the repository and what each one is
+responsible for. The [developers' guide](developers-guide.md) explains how the
+parts work together.
+
+## Top-level paths
+
+| Path              | Purpose                                                               |
+| ----------------- | --------------------------------------------------------------------- |
+| `hecate/`         | The published package. Nothing outside it ships in the wheel.         |
+| `tests/`          | Unit, property, behavioural, and workflow-contract tests.             |
+| `docs/`           | Guides and configuration reference.                                   |
+| `docs/adrs/`      | Accepted architectural decisions.                                     |
+| `docs/execplans/` | Execution plans for larger changes.                                   |
+| `scripts/`        | Maintenance and release helpers that the Makefile and workflows call. |
+| `.github/`        | Workflows and local composite actions.                                |
+| `.rules/`         | Python coding rules that `AGENTS.md` refers to.                       |
+
+_Table 1: Main paths. The list omits root-level configuration files._
+
+## Modules in the hecate package
+
+The `hecate` package is flat: every module sits directly under `hecate/`, and
+each owns one concern. The layering runs from modules with no internal
+dependencies, through the analysis stages, to the orchestration and rendering
+modules at the top.
+
+| Module                 | Responsibility                                                        | Imports internally                                                                  |
+| ---------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `module_scope.py`      | Yield the statements that run at module scope, with nesting flags.    | none                                                                                |
+| `source.py`            | Read and parse one scanned file, reporting `SourceError`.             | none                                                                                |
+| `all_sequence.py`      | Evaluate a module's `__all__` sequence, or report it unknowable.      | `module_scope`                                                                      |
+| `config_helpers.py`    | Internal TOML readers and validators, reporting `ConfigError`.        | `policy`                                                                            |
+| `config_validation.py` | Apply policy validation rules and format their diagnostics.           | `config_helpers`, `policy`                                                          |
+| `diagnostics.py`       | Hold the stable, ordered diagnostic dataclasses and their JSON forms. | `policy`                                                                            |
+| `imports.py`           | Discover modules and collect dependencies.                            | `source`, `literal_imports`                                                         |
+| `literal_imports.py`   | Identify literal calls through unambiguous bindings.                  | none                                                                                |
+| `policy.py`            | Hold the validated group, allow-list, warn-list, and ignore model.    | `imports`                                                                           |
+| `namespaces.py`        | Model bindings and wildcard exports per module.                       | `all_sequence`, `imports`, `module_scope`, `source`                                 |
+| `origins.py`           | Resolve an import target to the modules that supply it.               | `namespaces`                                                                        |
+| `expansion.py`         | List the origins one written import reaches.                          | `imports`, `origins`                                                                |
+| `decisions.py`         | Decide one resolved edge against the policy without recording it.     | `origins`, `policy`                                                                 |
+| `classification.py`    | Record each decision about a real import as a diagnostic.             | `decisions`, `diagnostics`, `origins`, `policy`                                     |
+| `policy_entries.py`    | Refer to parts of the policy without naming their TOML keys.          | none                                                                                |
+| `assertions.py`        | Evaluate named expectations about the policy.                         | `decisions`, `expansion`, `origins`, `policy`, `policy_entries`                     |
+| `policy_report.py`     | Give policy results their configuration keys, text, and JSON.         | `assertions`, `policy_entries`                                                      |
+| `config_assertions.py` | Parse and validate the assertion tables.                              | `assertions`, `config_helpers`                                                      |
+| `module_coverage.py`   | Report discovered modules that no configured group claims.            | `diagnostics`, `policy`                                                             |
+| `config.py`            | Discover, parse, validate, and override the TOML configuration.       | `config_assertions`, `config_helpers`, `config_validation`, `diagnostics`, `policy` |
+| `output.py`            | Render text and JSON output.                                          | `checker`, `policy_report`                                                          |
+| `checker.py`           | Orchestrate the traversal and assemble the result.                    | `classification` (see below)                                                        |
+| `cli.py`               | Define the Cyclopts application and translate failures to exit codes. | `checker`, `config`, `imports`, `output`, `source`                                  |
+| `__init__.py`          | Publish the supported public API.                                     | `checker`, `cli`, `config`, `diagnostics`                                           |
+| `__main__.py`          | Run the CLI under `python -m hecate`.                                 | `cli`                                                                               |
+
+_Table 2: Module responsibilities and internal dependencies._
+
+`checker.py` imports `assertions`, `classification`, `config`, `diagnostics`,
+`expansion`, `imports`, `module_coverage`, `namespaces`, `origins`, and
+`policy`. The table names only `classification`, because that is the
+edge-classification entry point; the rest are the stages the orchestration
+sequences.
+
+Several modules are leaves at runtime. Two are so by design: `module_scope.py`
+answers a question about the syntax tree, and `source.py` owns the only
+filesystem and parser boundary in the package. `config_validation.py` is not a
+leaf: it holds every policy validation rule, so it imports `config_helpers` for
+`ConfigError`, `_Loc`, and `_validate_dotted_strings`, and `policy` for
+`ShadowedPrefix` and `find_shadowed_prefixes`, all at runtime. Nothing in
+`hecate/` imports an adapter, a framework, or an optional dependency beyond
+`cyclopts`, which is the sole runtime dependency.
+
+The arrow from `config.py` to `diagnostics.py` exists for one constant:
+`UNCLASSIFIED_MODULE_RULE_ID`, which `_validate_rule_id` reserves so a policy
+cannot reuse the module pass's rule identifier for edge diagnostics.

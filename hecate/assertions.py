@@ -15,11 +15,11 @@ from .decisions import Decision, decide_edge
 from .expansion import expand_from
 from .origins import OriginIndex, Resolution
 from .policy import EdgeState, IgnoredImport, ModuleGroup, module_prefix_contains
+from .policy_entries import PolicyEntry, PolicyPart
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-    from .config import HecateConfig
     from .policy import ArchitecturePolicy
 
 #: Rule identifier for a policy assertion that did not hold.
@@ -30,9 +30,17 @@ class AssertionOutcome(enum.StrEnum):
     """The decision an assertion expects or receives."""
 
     ALLOWED = "allowed"
+    """The policy permits the dependency."""
+
     WARNED = "warned"
+    """The policy tolerates the dependency as a warning."""
+
     FORBIDDEN = "forbidden"
+    """The policy prohibits the dependency."""
+
     IGNORED = "ignored"
+    """A documented exception exempts the dependency."""
+
     UNCHECKED = "unchecked"
     """An endpoint is unclassified, unresolved, or an unclaimed external name."""
 
@@ -69,7 +77,19 @@ _PRECEDENCE = (
 
 @dc.dataclass(frozen=True, slots=True)
 class PolicyAssertion:
-    """One named expectation about a source module and a target."""
+    """One named expectation about a source module and a target.
+
+    Attributes
+    ----------
+    name : str
+        The unique name that reports use for the assertion.
+    source : str
+        The dotted name of the importing module.
+    target : str
+        The dotted name of the module, symbol, or external package it reaches.
+    expect : AssertionOutcome
+        The only decision that satisfies the assertion.
+    """
 
     name: str
     source: str
@@ -79,28 +99,64 @@ class PolicyAssertion:
 
 @dc.dataclass(frozen=True, slots=True)
 class GroupMatch:
-    """The group and prefix that classified an endpoint."""
+    """The group and prefix that classified an endpoint.
+
+    Attributes
+    ----------
+    name : str
+        The group's name.
+    prefix : str
+        The first of the group's prefixes that contains the endpoint.
+    location : PolicyEntry
+        Where the policy declares that prefix.
+    """
 
     name: str
     prefix: str
-    location: str
+    location: PolicyEntry
 
 
 @dc.dataclass(frozen=True, slots=True)
 class Responsible:
-    """The configuration entry that produced a decision."""
+    """The policy entry that produced a decision.
 
-    location: str
+    Attributes
+    ----------
+    location : PolicyEntry
+        The entry itself.
+    detail : str
+        What the entry says, or fails to say, about the edge.
+    """
+
+    location: PolicyEntry
     detail: str
 
 
 @dc.dataclass(frozen=True, slots=True)
 class AssertionResult:
-    """The policy's answer to one assertion."""
+    """The policy's answer to one assertion.
+
+    Attributes
+    ----------
+    assertion : PolicyAssertion
+        The expectation under test.
+    location : PolicyEntry
+        Where the policy declares the assertion.
+    actual : AssertionOutcome
+        The decision the policy reached.
+    evaluated_target : str
+        The origin that decided the outcome, which differs from the asserted
+        target when that target re-exports something.
+    responsible : Responsible
+        The policy entry that produced the decision.
+    source_group : GroupMatch | None
+        The group that claims the source, if any does.
+    target_group : GroupMatch | None
+        The group that claims the evaluated target, if any does.
+    """
 
     assertion: PolicyAssertion
-    location: str
-    config_path: str
+    location: PolicyEntry
     actual: AssertionOutcome
     evaluated_target: str
     responsible: Responsible
@@ -109,50 +165,30 @@ class AssertionResult:
 
     @property
     def is_failure(self) -> bool:
-        """Whether the decision differs from the expectation."""
+        """Whether the decision differs from the expectation.
+
+        Returns
+        -------
+        bool
+            ``True`` when the assertion does not hold.
+        """
         return self.actual is not self.assertion.expect
-
-    def render(self) -> str:
-        """Render a deterministic single-line failure."""
-        source = self.source_group.name if self.source_group else "?"
-        target = self.target_group.name if self.target_group else "?"
-        return (
-            f"{ASSERTION_RULE_ID}: assertion {self.assertion.name!r} failed "
-            f"({self.config_path}: {self.location}): {self.assertion.source} -> "
-            f"{self.evaluated_target} expected {self.assertion.expect.value}, "
-            f"got {self.actual.value} ({source} -> {target}) "
-            f"from {self.responsible.location}: {self.responsible.detail}"
-        )
-
-    def to_dict(self) -> dict[str, object]:
-        """Return a JSON-safe mapping for a passing or failing assertion."""
-        return {
-            "rule_id": ASSERTION_RULE_ID,
-            "assertion": self.assertion.name,
-            "config_path": self.config_path,
-            "location": self.location,
-            "source": self.assertion.source,
-            "target": self.assertion.target,
-            "evaluated_target": self.evaluated_target,
-            "expected": self.assertion.expect.value,
-            "actual": self.actual.value,
-            "passed": not self.is_failure,
-            "source_group": dc.asdict(self.source_group) if self.source_group else None,
-            "target_group": dc.asdict(self.target_group) if self.target_group else None,
-            "responsible": dc.asdict(self.responsible),
-        }
 
 
 def evaluate_assertions(
-    config: HecateConfig, origins: OriginIndex
+    assertions: tuple[PolicyAssertion, ...],
+    *,
+    policy: ArchitecturePolicy,
+    origins: OriginIndex,
 ) -> tuple[AssertionResult, ...]:
-    """Evaluate every configured assertion in declared order.
+    """Evaluate every assertion in declared order.
 
     Parameters
     ----------
-    config : HecateConfig
-        Loaded configuration holding the assertions and the effective policy,
-        including any command-line override.
+    assertions : tuple[PolicyAssertion, ...]
+        The expectations to test, in declared order.
+    policy : ArchitecturePolicy
+        The effective policy, including any command-line override.
     origins : OriginIndex
         Provenance for the scanned packages.
 
@@ -161,40 +197,30 @@ def evaluate_assertions(
     tuple[AssertionResult, ...]
         One result per assertion, whether or not it passed.
     """
-    config_path = str(config.source_path or "")
     return tuple(
         _evaluate(
             assertion,
-            _Site(f"tool.hecate.assertions[{index}]", config_path),
-            policy=config.policy,
+            PolicyEntry(PolicyPart.ASSERTIONS, index),
+            policy=policy,
             origins=origins,
         )
-        for index, assertion in enumerate(config.assertions)
+        for index, assertion in enumerate(assertions)
     )
-
-
-@dc.dataclass(frozen=True, slots=True)
-class _Site:
-    """Where an assertion is declared."""
-
-    location: str
-    config_path: str
 
 
 def _evaluate(
     assertion: PolicyAssertion,
-    site: _Site,
+    location: PolicyEntry,
     *,
     policy: ArchitecturePolicy,
     origins: OriginIndex,
 ) -> AssertionResult:
     """Decide one assertion from the origins its import would reach."""
-    stale = _stale_selector(assertion, site, origins)
+    stale = _stale_selector(assertion, location, origins)
     if stale is not None:
         return AssertionResult(
             assertion=assertion,
-            location=site.location,
-            config_path=site.config_path,
+            location=location,
             actual=AssertionOutcome.UNMATCHED,
             evaluated_target=assertion.target,
             responsible=stale,
@@ -215,8 +241,7 @@ def _evaluate(
     )
     return AssertionResult(
         assertion=assertion,
-        location=site.location,
-        config_path=site.config_path,
+        location=location,
         actual=_OUTCOMES[decision.state],
         evaluated_target=target,
         responsible=_responsible(decision, (assertion.source, target), policy),
@@ -226,13 +251,11 @@ def _evaluate(
 
 
 def _rank(outcome: AssertionOutcome, expect: AssertionOutcome) -> tuple[int, int]:
-    """Order the origins of one import so that the reported one decides it.
-
-    An origin the assertion did not expect comes first, so neither a gap nor a
-    violation can hide behind an origin that satisfies the expectation. A
-    permitted origin comes last, because it adds nothing to a finding about
-    another one.
-    """
+    """Order the origins of one import so that the reported one decides it."""
+    # An origin the assertion did not expect comes first, so neither a gap nor
+    # a violation can hide behind an origin that satisfies the expectation. A
+    # permitted origin comes last, because it adds nothing to a finding about
+    # another one.
     if outcome is expect:
         return 1, 0
     is_permitted = outcome is AssertionOutcome.ALLOWED
@@ -240,37 +263,37 @@ def _rank(outcome: AssertionOutcome, expect: AssertionOutcome) -> tuple[int, int
 
 
 def _stale_selector(
-    assertion: PolicyAssertion, site: _Site, origins: OriginIndex
+    assertion: PolicyAssertion, location: PolicyEntry, origins: OriginIndex
 ) -> Responsible | None:
     """Return the selector that names nothing, if either one does."""
     if assertion.source not in origins.namespaces:
         return Responsible(
-            f"{site.location}.source",
+            dc.replace(location, field="source"),
             f"source {assertion.source!r} is not a scanned module",
         )
     if origins.resolve(assertion.target) is Resolution.UNRESOLVED_INTERNAL:
         return Responsible(
-            f"{site.location}.target",
+            dc.replace(location, field="target"),
             f"target {assertion.target!r} matches no scanned module or symbol",
         )
     return None
 
 
 def _hypothetical_origins(target: str, origins: OriginIndex) -> cabc.Iterable[str]:
-    """Return the origins an import of ``target`` would reach.
-
-    Python can only reach an internal symbol through a ``from`` import, which
-    also depends on the module that holds it.
-    """
+    """Return the origins an import of ``target`` would reach."""
+    # Python can only reach an internal symbol through a ``from`` import, which
+    # also depends on the module that holds it.
     if target in origins.namespaces or not origins.is_internal(target):
         return origins.origins_for(target)
     module, _, symbol = target.rpartition(".")
     return expand_from(module, (symbol,), origins=origins)
 
 
-def _group_location(group: ModuleGroup, policy: ArchitecturePolicy) -> str:
-    """Return the configuration key of a declared group."""
-    return f"tool.hecate.groups[{policy.groups.index(group)}]"
+def _group_entry(
+    group: ModuleGroup, field: str, position: int | None, policy: ArchitecturePolicy
+) -> PolicyEntry:
+    """Return a reference to one field of a declared group."""
+    return PolicyEntry(PolicyPart.GROUPS, policy.groups.index(group), field, position)
 
 
 def _group_match(
@@ -284,19 +307,20 @@ def _group_match(
         for index, prefix in enumerate(group.prefixes)
         if module_prefix_contains(prefix, module)
     )
-    location = f"{_group_location(group, policy)}.prefixes[{index}]"
+    location = _group_entry(group, "prefixes", index, policy)
     return GroupMatch(group.name, prefix, location)
 
 
 def _responsible(
     decision: Decision, edge: tuple[str, str], policy: ArchitecturePolicy
 ) -> Responsible:
-    """Return the configuration entry that decided an edge."""
+    """Return the policy entry that decided an edge."""
     match decision:
         case Decision(exception=IgnoredImport() as exception):
             index = policy.ignores.index(exception)
             return Responsible(
-                f"tool.hecate.ignore_imports[{index}]", f"exception: {exception.reason}"
+                PolicyEntry(PolicyPart.EXCEPTIONS, index),
+                f"exception: {exception.reason}",
             )
         case Decision(
             state=EdgeState.PERMITTED | EdgeState.WARNED | EdgeState.FORBIDDEN,
@@ -312,19 +336,18 @@ def _responsible_group(
     importer: ModuleGroup, imported: str, policy: ArchitecturePolicy
 ) -> Responsible:
     """Return the grant in ``importer`` that names ``imported``, or its absence."""
-    location = _group_location(importer, policy)
     if imported in importer.allowed:
         return Responsible(
-            f"{location}.allowed[{importer.allowed.index(imported)}]",
+            _group_entry(importer, "allowed", importer.allowed.index(imported), policy),
             f"group {importer.name!r} allows {imported!r}",
         )
     if imported in importer.warn:
         return Responsible(
-            f"{location}.warn[{importer.warn.index(imported)}]",
+            _group_entry(importer, "warn", importer.warn.index(imported), policy),
             f"group {importer.name!r} tolerates {imported!r} as a warning",
         )
     return Responsible(
-        f"{location}.allowed",
+        _group_entry(importer, "allowed", None, policy),
         f"group {importer.name!r} does not list {imported!r} in allowed or warn",
     )
 
@@ -335,11 +358,12 @@ def _responsible_for_gap(
     """Explain an edge that policy never reached."""
     if decision.state is EdgeState.UNRESOLVED:
         return Responsible(
-            "tool.hecate.package", f"{edge[1]!r} resolves to no scanned module"
+            PolicyEntry(PolicyPart.PACKAGES),
+            f"{edge[1]!r} resolves to no scanned module",
         )
     if decision.state is None and not policy.include_external_packages:
         return Responsible(
-            "tool.hecate.include_external_packages",
+            PolicyEntry(PolicyPart.EXTERNAL_SCOPE),
             "checks on external packages are disabled",
         )
     groups = (decision.importer_group, decision.imported_group)
@@ -348,4 +372,4 @@ def _responsible_for_gap(
         for module, group in zip(edge, groups, strict=True)
         if group is None
     )
-    return Responsible("tool.hecate.groups", f"no group matches {unclaimed}")
+    return Responsible(PolicyEntry(PolicyPart.GROUPS), f"no group matches {unclaimed}")

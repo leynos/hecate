@@ -6,6 +6,7 @@ import json
 import typing as typ
 
 from .checker import ArchitectureCheckResult
+from .policy_report import assertion_record, render_assertion
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -159,7 +160,11 @@ def _always_rendered_lines(result: ArchitectureCheckResult) -> cabc.Iterator[str
     yield from (violation.render() for violation in result.violations)
     yield from (failure.render() for failure in result.coverage_failures)
     yield from (diagnostic.render() for diagnostic in result.unclassified_modules)
-    yield from (item.render() for item in result.assertions if item.is_failure)
+    yield from (
+        render_assertion(item, result.config_path)
+        for item in result.assertions
+        if item.is_failure
+    )
     yield from (warning.render() for warning in result.warnings)
 
 
@@ -267,14 +272,18 @@ def _optional_json_sections(
     """
     # A project without assertions keeps its previous payload. With them,
     # passing records show that the policy was evaluated.
-    sections: dict[str, tuple[bool, cabc.Iterable[_Record]]] = {
-        "assertions": (bool(result.assertions), result.assertions),
+    diagnostics: dict[str, tuple[bool, cabc.Iterable[_Record]]] = {
         "coverage": (show_coverage, result.coverage),
         "ignored": (show_ignored, result.ignored),
         "unclassified_modules": (include_unclassified, result.unclassified_modules),
     }
-    return {
+    sections: dict[str, object] = {
         name: [record.to_dict() for record in records]
-        for name, (is_reported, records) in sections.items()
+        for name, (is_reported, records) in diagnostics.items()
         if is_reported
     }
+    if result.assertions:
+        sections["assertions"] = [
+            assertion_record(item, result.config_path) for item in result.assertions
+        ]
+    return sections
