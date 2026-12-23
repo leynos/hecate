@@ -99,7 +99,11 @@ def _collect_package_edges(
 ) -> None:
     """Evaluate every import edge in one package root against policy."""
     for source in discovered:
-        statements = collect_import_statements(source.source_path, module=source.module)
+        statements = collect_import_statements(
+            source.source_path,
+            module=source.module,
+            check_literal_imports=ctx.policy.check_literal_imports,
+        )
         for statement in statements:
             _evaluate_statement(statement, ctx=ctx)
 

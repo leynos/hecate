@@ -7,6 +7,7 @@ import dataclasses as dc
 import typing as typ
 from pathlib import Path
 
+from .literal_imports import LiteralImport, collect_literal_imports
 from .source import parse_source
 
 if typ.TYPE_CHECKING:
@@ -19,7 +20,7 @@ class DiscoveryError(ValueError):
 
 @dc.dataclass(frozen=True, slots=True)
 class DirectImport:
-    """An ``import a.b`` statement binding ``a`` in the importing module."""
+    """A direct dependency from an import statement or a supported literal call."""
 
     importer: str
     module: str
@@ -163,6 +164,7 @@ def collect_import_statements(
     source_path: Path,
     *,
     module: str,
+    check_literal_imports: bool = False,
 ) -> tuple[ImportStatement, ...]:
     """Collect import statements from a Python source file.
 
@@ -180,7 +182,10 @@ def collect_import_statements(
     tree = parse_source(source_path)
     is_package_init = source_path.name == "__init__.py"
     statements: list[ImportStatement] = []
-    for node in sorted(_import_nodes(tree), key=_source_position):
+    nodes = _import_nodes(tree)
+    if check_literal_imports:
+        nodes.extend(collect_literal_imports(tree))
+    for node in sorted(nodes, key=_source_position):
         if isinstance(node, ast.Import):
             statements.extend(_collect_direct_imports(node, module_name, source_path))
         elif isinstance(node, ast.ImportFrom):
@@ -192,17 +197,25 @@ def collect_import_statements(
                     source_path=source_path,
                 )
             )
+        else:
+            statements.append(
+                DirectImport(module_name, node.target, node.lineno, source_path)
+            )
     return tuple(statements)
 
 
-def _import_nodes(tree: ast.Module) -> list[ast.Import | ast.ImportFrom]:
+def _import_nodes(
+    tree: ast.Module,
+) -> list[ast.Import | ast.ImportFrom | LiteralImport]:
     """Return every import node in ``tree``, in arbitrary order."""
     return [
         node for node in ast.walk(tree) if isinstance(node, ast.Import | ast.ImportFrom)
     ]
 
 
-def _source_position(node: ast.Import | ast.ImportFrom) -> tuple[int, int]:
+def _source_position(
+    node: ast.Import | ast.ImportFrom | LiteralImport,
+) -> tuple[int, int]:
     """Return an import node's position, so collected statements sort sanely."""
     return (node.lineno, node.col_offset)
 

@@ -3,7 +3,8 @@
 ## Status
 
 Accepted. Hecate v1 uses the Python standard library `ast` module as its import
-analysis engine.
+analysis engine. Amended by
+[ADR-0006 (2026-12-21)]( adr-0006-literal-importlib-imports.md).
 
 ## Date
 
@@ -162,6 +163,26 @@ Episodic.
 The design borrows concepts from Import Linter forbidden contracts, layered
 contracts, external-package handling, and ignore entries[^1], while keeping
 Hecate's configuration focused on ordered groups and allowed dependencies.[^2]
+
+## Amendments
+
+### ADR 0006 (2026-12-21)
+
+The original exclusion of dynamic imports now has one opt-in exception.
+`check_literal_imports` defaults to `false` to preserve existing results.
+`--check-literal-imports` and `--no-check-literal-imports` override the setting
+for one run.
+
+An absolute literal passed to `importlib.import_module` identifies a dependency
+without executing project code. The scanner recognizes `import importlib`,
+`import importlib as loader`, and `from importlib import import_module` with an
+optional alias. The ordinary policy applies at the call site. The call creates
+no export.
+
+Computed and relative names, ambiguous or reassigned bindings and `__import__`
+remain outside inference. The scanner skips function annotations, type alias
+values, lambda bodies and comprehensions. See the
+[users' guide](../users-guide.md#literal-dynamic-imports) for binding rules.
 
 ______________________________________________________________________
 

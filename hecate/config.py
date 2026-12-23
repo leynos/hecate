@@ -68,6 +68,7 @@ class ConfigOverrides:
     show_ignored: bool = False
     show_coverage: bool = False
     fail_on_unmatched_ignore: bool = False
+    check_literal_imports: bool | None = None
 
 
 def load_policy(path: Path | None = None) -> ArchitecturePolicy:
@@ -108,10 +109,12 @@ def load_config(
     packages = _parse_packages(data, config_path, package=ov.package, root=ov.root)
     groups = _parse_groups(data, config_path)
     ignores = _parse_ignores(data, config_path)
-    configured_include_external = _read_bool(
-        data, "include_external_packages", default=False, path=config_path
-    )
-    configured_strict = _read_bool(data, "strict", default=False, path=config_path)
+
+    def switch(key: str, *, override: bool | None) -> bool:
+        """Validate a boolean before applying any command-line override."""
+        configured = _read_bool(data, key, default=False, path=config_path)
+        return configured if override is None else override
+
     unclassified_modules = typ.cast(
         "UnclassifiedModules",
         _read_choice(data, _UNCLASSIFIED_MODULES_CHOICE, _Loc(path=config_path)),
@@ -122,12 +125,13 @@ def load_config(
         default_rule_id=_read_string(
             data, "default_rule_id", _Loc(path=config_path), default="HEC001"
         ),
-        include_external_packages=(
-            configured_include_external
-            if ov.include_external_packages is None
-            else ov.include_external_packages
+        include_external_packages=switch(
+            "include_external_packages", override=ov.include_external_packages
         ),
-        strict=configured_strict if ov.strict is None else ov.strict,
+        check_literal_imports=switch(
+            "check_literal_imports", override=ov.check_literal_imports
+        ),
+        strict=switch("strict", override=ov.strict),
         unclassified_modules=unclassified_modules,
         unresolved_internal_severity=_read_severity(
             data,

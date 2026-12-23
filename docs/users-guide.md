@@ -70,6 +70,55 @@ before the broader group, remove a dead prefix, or correct the group that
 should own the prefix. Equal prefixes cannot be fixed by reordering; remove the
 duplicate from one group.
 
+## Literal dynamic imports
+
+Literal checks are disabled by default. Enable them in `[tool.hecate]` when a
+project wants Hecate to classify supported calls to `importlib.import_module`.
+
+<!-- tested-example: literal-imports-toml -->
+```toml
+[tool.hecate]
+check_literal_imports = true
+```
+
+For example, the following function introduces a dependency on
+`sample.adapters.db` at the line containing the call.
+
+<!-- tested-example: literal-imports-python -->
+```python
+from importlib import import_module as load
+
+
+def connect():
+    return load("sample.adapters.db")
+```
+
+Hecate also recognizes `import importlib` and `import importlib as loader`
+followed by a call to the module's `import_module` function. Use an absolute
+name with identifier components and a literal string as the first positional
+argument or the `name` keyword. The optional `package` argument can be
+positional or named. With two keywords, either order works. Hecate does not
+expand starred arguments or resolve relative names against `package`. The
+binding must precede the call and be unconditional and unique in its scope.
+Hecate skips shadowed or ambiguous bindings, lambda bodies, comprehensions,
+type alias values and function parameter and return annotations. It checks
+decorators and argument defaults in the enclosing scope. Class type parameters
+can shadow a loader in base expressions and methods. Ordinary class attributes
+do not shadow the loader inside methods. Star imports make the affected scope
+uncertain. A function that imports its own loader still has a known binding. A
+declaration such as `load: object` preserves an existing local import. A
+declaration inside a function without a local import hides an outer loader.
+
+A `global` or `nonlocal` declaration or assignment expression excludes the
+affected name throughout the file. Assigning to or deleting `import_module`
+through a known module alias makes every loader alias in the file uncertain.
+Hecate cannot detect arbitrary runtime replacement of a loader.
+
+The command-line flags `--check-literal-imports` and
+`--no-check-literal-imports` override the TOML value for one run. Computed
+names, relative names and `__import__` remain outside this check. The check
+reads syntax and never calls the imported module.
+
 ## Import outcome states
 
 Hecate evaluates every in-scope import edge it finds and records exactly one

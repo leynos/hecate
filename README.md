@@ -95,6 +95,10 @@ Hecate expands `__init__.py` re-exports, including statically resolvable star
 exports. A forbidden adapter import remains visible even when it is hidden
 behind a package barrel.
 
+Set `check_literal_imports = true` in `[tool.hecate]` to check calls such as
+`importlib.import_module("sample.adapters.db")`. See the
+[supported bindings and limits](docs/users-guide.md#literal-dynamic-imports).
+
 ## Validation
 
 The local validation gates are:
@@ -120,6 +124,7 @@ filesystem, `ast.parse`, TOML parsing, and CLI code.
 - [BeatCue migration notes](docs/migration-beatcue.md)
 - [Episodic migration notes](docs/migration-episodic.md)
 - [ADR 001: use stdlib `ast` for v1 import analysis](docs/adrs/adr-0001-stdlib-ast-import-engine.md)
+- [ADR 0006: classify literal `importlib` imports](docs/adrs/adr-0006-literal-importlib-imports.md)
 - [ADR 0005: four-tier Python commit-gate linting and Skylos contracts](docs/adrs/adr-0005-four-tier-python-linting.md)
 - [ADR 003: adopt the nose duplication gate](docs/adrs/adr-0003-adopt-the-nose-duplication-gate.md)
 - [ADR 004: attested, reconciled release pipeline](docs/adrs/adr-0004-attested-reconciled-release-pipeline.md)

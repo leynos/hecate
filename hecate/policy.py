@@ -148,6 +148,8 @@ class ArchitecturePolicy:
     edge to expose it.
     """
 
+    check_literal_imports: bool = False
+
     def group_for(self, module: str) -> ModuleGroup | None:
         """Return the first matching group for ``module``."""
         return first_matching_group(module, self.groups)

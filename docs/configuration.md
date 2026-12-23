@@ -28,6 +28,7 @@ allowed = ["domain"]
 [tool.hecate]
 root_packages = ["beatcue"]
 include_external_packages = true
+check_literal_imports = false
 default_rule_id = "HEC001"
 unclassified_modules = "ignore"
 
@@ -63,6 +64,7 @@ reason = "Composition root wiring."
 | ------------------------------ | ---------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `root_packages`                | array of strings | Required unless `package` tables are present | Package names whose roots use the same relative path as the package name.                                        |
 | `include_external_packages`    | boolean          | Optional                                     | Enables classification of external module prefixes such as `sqlalchemy` when matching groups declare them.       |
+| `check_literal_imports`        | boolean          | Optional                                     | Check literal absolute targets of supported `importlib.import_module` calls. Defaults to `false`.                |
 | `default_rule_id`              | string           | Optional                                     | Rule identifier used in diagnostics. Defaults to `HEC001`.                                                       |
 | `strict`                       | boolean          | Optional                                     | Fails on unclassified and unresolved internal edges. Defaults to `false`.                                        |
 | `unresolved_internal_severity` | string           | Optional                                     | Severity for unresolved internal edges under `strict`. One of `error`, `warning`, `exempt`. Defaults to `error`. |
@@ -72,6 +74,10 @@ reason = "Composition root wiring."
 | `ignore_imports`               | array of tables  | Optional                                     | Documented import edges to suppress.                                                                             |
 
 _Table 1: Top-level `[tool.hecate]` keys._
+
+Enable [literal dynamic imports](users-guide.md#literal-dynamic-imports) to
+apply the existing group rules to supported lazy loads. This option does not
+change which external packages Hecate classifies.
 
 Use `[[tool.hecate.package]]` when a package name does not match its source
 directory:
@@ -302,6 +308,8 @@ Supported options:
 - `--format text|json`
 - `--include-external-packages`
 - `--no-include-external-packages`
+- `--check-literal-imports`
+- `--no-check-literal-imports`
 - `--strict`
 - `--no-strict`
 - `--show-ignored`
