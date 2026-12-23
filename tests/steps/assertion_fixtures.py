@@ -52,7 +52,13 @@ CONTROLS: tuple[tuple[str, str, str, str], ...] = (
 
 
 def write_package(root: Path) -> None:
-    """Write the import-free package beneath ``root``."""
+    """Write the import-free package beneath ``root``.
+
+    Parameters
+    ----------
+    root : Path
+        The directory that receives the ``app`` package.
+    """
     for name in _MODULES:
         source = root / "app" / f"{name}.py"
         source.parent.mkdir(parents=True, exist_ok=True)
@@ -69,7 +75,24 @@ def policy(
     settings: str = "include_external_packages = true",
     extra: str = "",
 ) -> str:
-    """Return policy TOML whose assertions are independent of its groups."""
+    """Return policy TOML whose assertions are independent of its groups.
+
+    Parameters
+    ----------
+    groups : dict[str, str] | None
+        Each group's name and TOML body, or ``None`` for ``NARROW_GROUPS``.
+    controls : tuple[tuple[str, str, str, str], ...]
+        The name, source, target, and expectation of each assertion.
+    settings : str
+        TOML for the ``tool.hecate`` table itself.
+    extra : str
+        TOML appended after the assertions.
+
+    Returns
+    -------
+    str
+        The whole configuration document.
+    """
     tables = [
         f'[[tool.hecate.groups]]\nname = "{name}"\n{body}\n'
         for name, body in (NARROW_GROUPS if groups is None else groups).items()
@@ -87,7 +110,24 @@ def policy(
 def run_check(
     root: Path, capsys: CaptureFixture[str], toml: str, *flags: str
 ) -> tuple[int, str]:
-    """Run the CLI over the package under ``toml`` and return status and stdout."""
+    """Run the CLI over the package under ``toml``.
+
+    Parameters
+    ----------
+    root : Path
+        The directory that receives the package and the configuration.
+    capsys : CaptureFixture[str]
+        The capture that collects the report.
+    toml : str
+        The configuration document, usually from ``policy``.
+    *flags : str
+        Further command-line arguments.
+
+    Returns
+    -------
+    tuple[int, str]
+        The exit status, and standard output followed by standard error.
+    """
     write_package(root)
     config = root / "architecture.toml"
     config.write_text(toml, encoding="utf-8")
@@ -99,6 +139,23 @@ def run_check(
 def assertion_payload(
     root: Path, capsys: CaptureFixture[str], toml: str, *flags: str
 ) -> tuple[int, list[dict[str, typ.Any]]]:
-    """Run the CLI with JSON output and return status and assertion records."""
+    """Run the CLI with JSON output.
+
+    Parameters
+    ----------
+    root : Path
+        The directory that receives the package and the configuration.
+    capsys : CaptureFixture[str]
+        The capture that collects the report.
+    toml : str
+        The configuration document, usually from ``policy``.
+    *flags : str
+        Further command-line arguments.
+
+    Returns
+    -------
+    tuple[int, list[dict[str, typing.Any]]]
+        The exit status and the ``assertions`` section.
+    """
     status, report = run_check(root, capsys, toml, "--format", "json", *flags)
     return status, json.loads(report)["assertions"]

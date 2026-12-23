@@ -109,13 +109,19 @@ def test_assertion_agrees_with_the_real_import(
     (record,) = result.assertions
     reported = _reported_outcome(result, source)
     if reported is not None:
-        assert record.actual is reported
+        assert record.actual is reported, (
+            f"importing {target} from {source} is {reported}, but the assertion "
+            f"says {record.actual}"
+        )
         return
     # The checker is silent both when it allows an import and when the policy
     # takes no position on an external one. An assertion tells them apart.
     is_unclaimed = target == "falcon" or (target == "sqlalchemy.orm" and not external)
     expected = AssertionOutcome.UNCHECKED if is_unclaimed else AssertionOutcome.ALLOWED
-    assert record.actual is expected
+    assert record.actual is expected, (
+        f"a silent import of {target} from {source} means {expected}, but the "
+        f"assertion says {record.actual}"
+    )
 
 
 def test_unresolved_origin_is_explained(tmp_path: Path) -> None:
@@ -131,7 +137,10 @@ def test_unresolved_origin_is_explained(tmp_path: Path) -> None:
         assertions=(assertion,),
     )
     (record,) = check_architecture(config).assertions
-    assert record.actual is AssertionOutcome.UNCHECKED
+    assert record.actual is AssertionOutcome.UNCHECKED, (
+        "importing pkg.barrel.Ghost from pkg.service reaches a missing module, "
+        f"but the assertion says {record.actual}"
+    )
     assert record.responsible.detail == (
         "'pkg.absent.Ghost' resolves to no scanned module"
-    )
+    ), "the pair pkg.service and pkg.barrel.Ghost must blame the missing module"

@@ -115,7 +115,25 @@ def literal_examples(guide: Path = _GUIDE) -> dict[str, str]:
 
 
 def assertion_examples(guide: Path = _GUIDE) -> dict[str, str]:
-    """Return the policy-assertion examples under the same strict rules."""
+    """Return the policy-assertion examples under the same strict rules.
+
+    Parameters
+    ----------
+    guide : Path
+        The Markdown guide to read, which is the published users' guide by
+        default.
+
+    Returns
+    -------
+    dict[str, str]
+        For example, ``policy-assertions-toml`` maps to its TOML source.
+
+    Raises
+    ------
+    ValueError
+        If the section or its examples break any rule that
+        :func:`literal_examples` enforces.
+    """
     return _section_examples(_POLICY_ASSERTIONS, guide)
 
 

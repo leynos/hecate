@@ -47,8 +47,10 @@ def test_symbol_target_follows_its_reexport(
     status, (record,) = assertion_payload(
         tmp_path, capsys, policy(groups, controls=controls)
     )
-    assert (status, record["passed"]) == (0, True)
-    assert record["evaluated_target"] == "app.storage.store.Store"
+    assert (status, record["passed"]) == (0, True), record
+    assert record["evaluated_target"] == "app.storage.store.Store", (
+        "the forbidden origin behind the barrel must decide the assertion"
+    )
 
 
 @pytest.mark.parametrize(
@@ -76,8 +78,12 @@ def test_forbidden_origin_cannot_hide_a_weaker_one(
     _, results = assertion_payload(
         tmp_path, capsys, policy(groups, controls=controls, extra=extra)
     )
-    assert [item["actual"] for item in results] == [actual, actual]
-    assert results[0]["passed"] is (actual == "forbidden")
+    assert [item["actual"] for item in results] == [actual, actual], (
+        f"the {barrel} barrel must decide the symbol and the module alike"
+    )
+    assert results[0]["passed"] is (actual == "forbidden"), (
+        f"only a forbidden barrel satisfies the prohibition: {results[0]}"
+    )
 
 
 def test_forbidden_origin_fails_a_weaker_expectation(
@@ -87,4 +93,6 @@ def test_forbidden_origin_fails_a_weaker_expectation(
     _reexport_store(tmp_path, "orphan")
     controls = (("gap", "app.render", "app.orphan.Store", "unchecked"),)
     status, (record,) = assertion_payload(tmp_path, capsys, policy(controls=controls))
-    assert (status, record["actual"]) == (1, "forbidden")
+    assert (status, record["actual"]) == (1, "forbidden"), (
+        f"the violation must outrank the expected gap: {record}"
+    )

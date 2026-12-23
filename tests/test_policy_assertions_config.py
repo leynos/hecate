@@ -55,7 +55,7 @@ def test_unknown_expectation_lists_the_choices(tmp_path: Path, value: str) -> No
     assert error.endswith(
         'tool.hecate.assertions[0].expect must be one of "allowed", "warned", '
         '"forbidden", "ignored", "unchecked"'
-    )
+    ), f"the error must list exactly the permitted choices: {error}"
 
 
 @pytest.mark.parametrize("key", ["source", "target"])

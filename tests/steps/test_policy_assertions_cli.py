@@ -38,7 +38,9 @@ def test_narrow_policy_satisfies_every_control(
 ) -> None:
     """Three prohibitions and one permission hold without any such import."""
     status, report = run_check(tmp_path, capsys, policy())
-    assert (status, report) == (0, "hecate: architecture check passed\n")
+    assert (status, report) == (0, "hecate: architecture check passed\n"), (
+        "the narrow policy must satisfy every control"
+    )
     sources = [path.read_text(encoding="utf-8") for path in tmp_path.rglob("*.py")]
     assert not any(sources), "The fixture must contain no source at all."
 
@@ -63,8 +65,10 @@ def test_widening_one_group_fails_its_prohibition(
         group: f'prefixes = ["app.{group}"]\nallowed = ["{group}", "{granted}"]'
     }
     status, results = assertion_payload(tmp_path, capsys, policy(widened))
-    assert status == 1
-    assert [item["assertion"] for item in results if not item["passed"]] == [failed]
+    assert status == 1, results
+    assert [item["assertion"] for item in results if not item["passed"]] == [failed], (
+        f"granting {granted} to {group} must fail only its own control"
+    )
 
 
 def test_same_group_access_can_break_a_prohibition(
@@ -78,8 +82,14 @@ def test_same_group_access_can_break_a_prohibition(
     del merged["storage"]
     status, results = assertion_payload(tmp_path, capsys, policy(merged))
     (failure,) = [item for item in results if not item["passed"]]
-    assert (status, failure["assertion"], failure["actual"]) == (1, _STORAGE, "allowed")
-    assert failure["source_group"]["name"] == failure["target_group"]["name"]
+    assert (status, failure["assertion"], failure["actual"]) == (
+        1,
+        _STORAGE,
+        "allowed",
+    ), "the merged group must permit the edge the control forbids"
+    assert failure["source_group"]["name"] == failure["target_group"]["name"], (
+        "both endpoints must belong to the merged group"
+    )
 
 
 def test_group_without_self_grant_forbids_its_own_members(
@@ -90,7 +100,8 @@ def test_group_without_self_grant_forbids_its_own_members(
         "storage": 'prefixes = ["app.storage"]\nallowed = ["lody"]'
     }
     controls = _single("app.storage", "app.storage.store", "forbidden")
-    assert run_check(tmp_path, capsys, policy(groups, controls=controls))[0] == 0
+    status, report = run_check(tmp_path, capsys, policy(groups, controls=controls))
+    assert status == 0, report
 
 
 def test_removing_a_grant_fails_the_permission(
@@ -101,7 +112,7 @@ def test_removing_a_grant_fails_the_permission(
         "root": 'prefixes = ["app.bootstrap"]\nallowed = ["root", "lody"]'
     }
     status, report = run_check(tmp_path, capsys, policy(narrowed))
-    assert status == 1
+    assert status == 1, report
     config = tmp_path / "architecture.toml"
     assert report == (
         f"HEC003: assertion 'Bootstrap wires storage' failed "
@@ -109,7 +120,7 @@ def test_removing_a_grant_fails_the_permission(
         "app.storage.store expected allowed, got forbidden (root -> storage) "
         "from tool.hecate.groups[0].allowed: group 'root' does not list "
         "'storage' in allowed or warn\n"
-    )
+    ), "the report must hold only the failed permission"
 
 
 def test_first_matching_group_decides(
@@ -127,7 +138,7 @@ def test_first_matching_group_decides(
     status, results = assertion_payload(
         tmp_path, capsys, policy(groups, controls=controls)
     )
-    assert status == 0
+    assert status == 0, results
     assert [item["target_group"] for item in results] == [
         {
             "name": "everything",
@@ -139,7 +150,7 @@ def test_first_matching_group_decides(
             "prefix": "app.storage.store",
             "location": "tool.hecate.groups[0].prefixes[0]",
         },
-    ]
+    ], "the first group with a matching prefix must classify each target"
 
 
 @pytest.mark.parametrize(
@@ -161,7 +172,7 @@ def test_stale_selector_fails_whatever_was_expected(
     source, target, detail = selectors
     toml = policy(controls=_single(source, target, expect))
     status, report = run_check(tmp_path, capsys, toml)
-    assert status == 1
+    assert status == 1, report
     assert "got unmatched" in report, report
     assert detail in report, report
 
@@ -222,10 +233,18 @@ def test_weaker_outcome_never_satisfies_a_prohibition(
 
     for expect in ("forbidden", "allowed"):
         status, record = check(expect)
-        assert (status, record["actual"], record["passed"]) == (1, case.actual, False)
-        assert record["responsible"]["location"] == case.location
+        assert (status, record["actual"], record["passed"]) == (
+            1,
+            case.actual,
+            False,
+        ), f"{case.actual} must not satisfy {expect}"
+        assert record["responsible"]["location"] == case.location, (
+            f"the entry behind {case.actual} must be named: {record}"
+        )
     status, record = check(case.actual)
-    assert (status, record["passed"]) == (0, True)
+    assert (status, record["passed"]) == (0, True), (
+        f"expecting {case.actual} must pass: {record}"
+    )
 
 
 def test_disabled_external_checks_do_not_prohibit(
@@ -234,15 +253,18 @@ def test_disabled_external_checks_do_not_prohibit(
     """A claimed package is still unchecked while external checks are off."""
     controls = _single("app.prompt", "falcon", "forbidden")
     toml = policy(controls=controls)
-    assert run_check(tmp_path, capsys, toml)[0] == 0
+    status, report = run_check(tmp_path, capsys, toml)
+    assert status == 0, report
     status, (record,) = assertion_payload(
         tmp_path, capsys, toml, "--no-include-external-packages"
     )
-    assert (status, record["actual"]) == (1, "unchecked")
+    assert (status, record["actual"]) == (1, "unchecked"), (
+        f"a disabled check must not count as a prohibition: {record}"
+    )
     assert record["responsible"] == {
         "location": "tool.hecate.include_external_packages",
         "detail": "checks on external packages are disabled",
-    }
+    }, "the disabled setting must be named as the cause"
 
 
 def test_unmatched_ignore_does_not_hide_the_assertion(
@@ -252,9 +274,9 @@ def test_unmatched_ignore_does_not_hide_the_assertion(
     toml = policy(controls=CONTROLS[1:2], extra=_EXCEPTION)
     flag = "--fail-on-unmatched-ignore"
     status, report = run_check(tmp_path, capsys, toml, flag)
-    assert status == 2
-    assert "expected forbidden, got ignored" in report
-    assert "hecate: unmatched ignore app.render -> app.storage" in report
+    assert status == 2, report
+    assert "expected forbidden, got ignored" in report, report
+    assert "hecate: unmatched ignore app.render -> app.storage" in report, report
     status = main([
         "check",
         "--config",
@@ -263,8 +285,10 @@ def test_unmatched_ignore_does_not_hide_the_assertion(
         "--format=json",
     ])
     payload = json.loads(capsys.readouterr().out)
-    assert (status, payload["status"]) == (2, "failed")
-    assert payload["assertions"][0]["actual"] == "ignored"
+    assert (status, payload["status"]) == (2, "failed"), payload
+    assert payload["assertions"][0]["actual"] == "ignored", (
+        "JSON must carry the assertion that failed with the exception"
+    )
 
 
 def test_stale_selector_names_the_groups_it_matches(
@@ -273,10 +297,12 @@ def test_stale_selector_names_the_groups_it_matches(
     """Prefixes still classify a missing module, which helps to find it."""
     toml = policy(controls=_single("app.render", "app.storage.gone", "forbidden"))
     _, report = run_check(tmp_path, capsys, toml)
-    assert "got unmatched (render -> storage)" in report
+    assert "got unmatched (render -> storage)" in report, report
     _, (record,) = assertion_payload(tmp_path, capsys, toml)
     groups = (record["source_group"]["name"], record["target_group"]["name"])
-    assert groups == ("render", "storage")
+    assert groups == ("render", "storage"), (
+        "prefixes must still classify a module that no longer exists"
+    )
 
 
 def test_json_failure_identifies_cause(
@@ -289,7 +315,7 @@ def test_json_failure_identifies_cause(
     toml = policy(widened, controls=CONTROLS[1:2])
     status, report = run_check(tmp_path, capsys, toml, "--format", "json")
     payload = json.loads(report)
-    assert (status, payload["ok"], payload["status"]) == (1, False, "failed")
+    assert (status, payload["ok"], payload["status"]) == (1, False, "failed"), payload
     assert payload["violations"] == [], "No import in the source is at fault."
     assert payload["assertions"] == [
         {
@@ -318,7 +344,7 @@ def test_json_failure_identifies_cause(
                 "detail": "group 'render' allows 'storage'",
             },
         }
-    ]
+    ], "the record must identify the assertion, its groups, and the grant"
 
 
 def test_project_without_assertions_is_unchanged(
@@ -328,8 +354,10 @@ def test_project_without_assertions_is_unchanged(
     settings = 'default_rule_id = "HEC003"'
     toml = policy(controls=(), settings=settings)
     status, report = run_check(tmp_path, capsys, toml, "--format", "json")
-    assert status == 0
-    assert "assertions" not in json.loads(report)
+    assert status == 0, report
+    assert "assertions" not in json.loads(report), (
+        "a project without assertions must keep its previous payload"
+    )
 
 
 def test_assertion_does_not_match_an_ignore_for_real_imports(
@@ -342,4 +370,4 @@ def test_assertion_does_not_match_an_ignore_for_real_imports(
     assert (status, report) == (
         2,
         "hecate: unmatched ignore app.render -> app.storage\n",
-    )
+    ), "only a real import may use up an exception"
