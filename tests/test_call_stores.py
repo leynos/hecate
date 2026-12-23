@@ -141,6 +141,40 @@ def test_passing_self_is_a_base_call_only_for_a_base(
     assert call_outcome(tmp_path, source) == expected, source
 
 
+_CHAINS = {
+    "bound": ("Third().third()", "evidenced"),
+    "unbound-base": ("Base.patch(Worker)", "unknown"),
+    "unbound-caller": ("Second.second(Worker)", "unknown"),
+    "unbound-callers-caller": ("Third.third(Worker)", "unknown"),
+}
+
+
+@pytest.mark.parametrize(("call", "expected"), _CHAINS.values(), ids=_CHAINS)
+def test_explicit_base_call_is_as_bound_as_its_caller(
+    tmp_path: Path, call: str, expected: str
+) -> None:
+    """A method passes on whatever object it received, through any callers."""
+    source = (
+        "class Worker:\n    def start(self): target()\n"
+        "class Base:\n    def patch(self):\n        self.start = print\n"
+        "class Second(Base):\n    def second(self): Base.patch(self)\n"
+        "class Third(Second):\n    def third(self): Second.second(self)\n"
+        f"def run(x):\n    {call}\n    Worker().start()\n"
+    )
+    assert call_outcome(tmp_path, source) == expected, source
+
+
+def test_explicit_base_calls_can_form_a_cycle(tmp_path: Path) -> None:
+    """Two methods that call each other on ``self`` do not hang the search."""
+    source = (
+        "class Worker:\n    def start(self): target()\n"
+        "class Base:\n    def patch(self):\n        self.start = print\n"
+        "        Base.again(self)\n    def again(self): Base.patch(self)\n"
+        "def run(x):\n    Worker().start()\n"
+    )
+    assert call_outcome(tmp_path, source) == "evidenced", source
+
+
 def test_metaclass_can_patch_its_classes(tmp_path: Path) -> None:
     """A metaclass's first parameter is the class that it creates."""
     source = (

@@ -16,7 +16,7 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
     from .call_refs import Resolve
-    from .call_stores import Store
+    from .call_stores import Source, Store
 
 
 class StoreReach:
@@ -63,20 +63,35 @@ class StoreReach:
         # A metaclass's own instances are classes, which can be any of these.
         has_metaclass = any(node.keywords for node in nodes)
         return has_metaclass or any(
-            store.owner is None or store.owner in nodes or self._is_unbound(store)
+            store.owner is None
+            or store.owner in nodes
+            or self._is_unbound(store.method)
             for store in stores
         )
 
-    def _is_unbound(self, store: Store) -> bool:
-        """Return whether a method that assigns is taken from a class."""
-        # ``Worker.patch(other)`` passes any object as the first parameter.
-        if store.method not in self._unbound:
-            self._unbound[store.method] = any(
-                isinstance(ref, ClassInfo) and not self._is_base(ref, source.receiver)
-                for source in self._index.sources.get(store.method, ())
-                for ref in self._resolve(source.node.value, Scope(source.module))
-            )
-        return self._unbound[store.method]
+    def _is_unbound(self, method: str) -> bool:
+        """Return whether a method may receive an object of another class."""
+        if method not in self._unbound:
+            self._unbound[method] = any(map(self._is_foreign, self._suppliers(method)))
+        return self._unbound[method]
+
+    def _suppliers(self, method: str) -> cabc.Iterator[Source]:
+        """Yield each place that could take a method from a class."""
+        # ``Base.patch(self)`` passes on whatever its own caller received.
+        pending, seen = [method], {method}
+        while pending:
+            for source in self._index.sources.get(pending.pop(), ()):
+                yield source
+                if source.receiver is not None and source.caller not in seen:
+                    seen.add(source.caller)
+                    pending.append(source.caller)
+
+    def _is_foreign(self, source: Source) -> bool:
+        """Return whether a method taken here may receive any object."""
+        return any(
+            isinstance(ref, ClassInfo) and not self._is_base(ref, source.receiver)
+            for ref in self._resolve(source.node.value, Scope(source.module))
+        )
 
     def _is_base(self, cls: ClassInfo, receiver: ast.ClassDef | None) -> bool:
         """Return whether a method's receiver is certainly one of its instances."""

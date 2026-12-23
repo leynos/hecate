@@ -66,11 +66,14 @@ class Source(typ.NamedTuple):
     receiver : ast.ClassDef | None
         For a call such as ``Base.close(self)``, the class whose instance the
         method receives.
+    caller : str
+        The name of the method that makes such a call.
     """
 
     node: ast.Attribute
     module: str
-    receiver: ast.ClassDef | None
+    receiver: ast.ClassDef | None = None
+    caller: str = ""
 
 
 def attribute_stores(tree: ast.Module) -> cabc.Iterator[Store]:
@@ -114,14 +117,14 @@ def method_sources(tree: ast.Module, module: str) -> cabc.Iterator[Source]:
         The attribute, and where it is read.
     """
     receivers = {
-        node.func: cls
+        node.func: (cls, method.name)
         for cls, method, first in _bound_methods(tree)
         for node in own_nodes(method.body)
         if isinstance(node, ast.Call) and _is_named(next(iter(node.args), None), first)
     }
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute):
-            yield Source(node, module, receivers.get(node))
+            yield Source(node, module, *receivers.get(node, ()))
 
 
 def _bound_methods(
