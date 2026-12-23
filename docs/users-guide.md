@@ -395,6 +395,9 @@ applies to a `match` pattern that the source does not decide.
   code runs only if control can leave the body, so an endless body never
   reaches it. If the body can only raise, the code after a `yield` is
   undecided, because the exception surfaces at the `yield`.
+- The items of a generator. Iterating it runs the code before the first
+  `yield`. The rest runs only if the consumer asks for more, so a loop that
+  always breaks or returns in its first pass never reaches it.
 - Statement order. Code after `return`, `raise`, `sys.exit()` or an endless
   loop is unreachable. So is code after a call to a scanned function that never
   returns, unless it is a method that a subclass could override.

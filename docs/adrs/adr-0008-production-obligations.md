@@ -61,6 +61,11 @@ evidence for a plain `with`, and exit code as evidence after a body that never
 ends. The search therefore visits the entry and exit halves of a decorated
 generator separately.
 
+A plain generator is split in the same way. Iterating runs it to its first
+`yield`, and a second use, recorded where the consumer goes on, runs the rest.
+Without the split, `for item in items(): break` was evidence for code after the
+first `yield`.
+
 Hecate builds the call index only when a policy declares an obligation. That
 requires a second parse of each file. Reusing the trees from the import pass
 would have held every tree in memory for all projects.

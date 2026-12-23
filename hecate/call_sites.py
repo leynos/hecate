@@ -37,7 +37,9 @@ class Use(enum.StrEnum):
     EXIT_ASYNC
         Leave the body of that ``async with`` statement.
     ITERATE
-        Iterate its result.
+        Take items from its result.
+    EXHAUST
+        Ask that result for every item it has.
     SCHEDULE
         Run its result as a task.
     FORWARD
@@ -53,6 +55,7 @@ class Use(enum.StrEnum):
     EXIT = "exits"
     EXIT_ASYNC = "asynchronously exits"
     ITERATE = "iterates"
+    EXHAUST = "exhausts"
     SCHEDULE = "schedules"
     FORWARD = "passes the result of"
     REFER = "refers to"
@@ -102,6 +105,8 @@ class Outcome(typ.NamedTuple):
 
 #: How a context manager is left after each way to enter it.
 EXIT_USES = {Use.ENTER: Use.EXIT, Use.ENTER_ASYNC: Use.EXIT_ASYNC}
+#: How each use that can suspend its callee goes on to run the rest of it.
+LATER_USES = {**EXIT_USES, Use.ITERATE: Use.EXHAUST}
 
 #: What to expect of a call when the source does not say more.
 ANY_OUTCOME = Outcome(Reach.YES, Reach.YES)

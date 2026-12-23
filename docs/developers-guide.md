@@ -268,12 +268,12 @@ returns before parsing anything when the configuration declares no obligation.
 Otherwise `call_index.py` records every definition, and `call_resolution.py`
 follows a called expression to one of them, with help from `call_locals.py` for
 the names a function binds. `call_flow.py` walks a function in statement order,
-`call_expressions.py` walks the expressions, and together they yield a
-`CallSite` for each reachable use. `call_returns.py` finds the helpers that
-never return, so that nothing after a call to one counts. `call_graph.py` adds
-which function bodies a use runs. `call_recording.py` turns each resolved
-callee into sites, and `settled_names.py` tracks which local bindings must have
-run before a use.
+`call_contexts.py` walks its `with` statements and `call_expressions.py` its
+expressions, and together they yield a `CallSite` for each reachable use.
+`call_returns.py` finds the helpers that never return, so that nothing after a
+call to one counts. `call_graph.py` adds which function bodies a use runs.
+`call_recording.py` turns each resolved callee into sites, and
+`settled_names.py` tracks which local bindings must have run before a use.
 
 Keep one rule when extending these modules: a site is certain only if the
 source leaves no other possibility. Return `Opaque` for anything else.
@@ -285,9 +285,16 @@ Like the assertion evaluator, `wiring.py` never sees the configuration file. It
 returns `PolicyEntry` references, and `obligation_report.py` holds the text and
 JSON forms.
 
-`tests/test_call_flow.py` holds one small program for each rule. Add a case
-there for each new construct, and a CLI case when the outcome is visible to
-users.
+A `yield` splits a function into runs. `CallGraph.sites` takes a `Run`, which
+names the function and the part of it that one use executes: the code before
+the first `yield`, the rest, or the whole. A use that can suspend its callee is
+followed by a later use, listed in `LATER_USES`, at the point where control
+goes back into it.
+
+`tests/test_call_flow.py` holds one small program for each rule.
+`tests/test_call_contexts.py` and `tests/test_call_suspension.py` do the same
+for context managers and generators. Add a case for each new construct, and a
+CLI case when the outcome is visible to users.
 
 ### The stdlib `ast` import-analysis engine
 

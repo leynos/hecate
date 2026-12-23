@@ -17,7 +17,7 @@ from .call_flow import FlowWalker
 from .call_index import ClassInfo, FunctionInfo, own_nodes
 from .call_refs import ExternalRef, Scope
 from .call_returns import CallOutcomes
-from .call_sites import ANY_OUTCOME, EXIT_USES, Outcome, Reach, Use
+from .call_sites import ANY_OUTCOME, EXIT_USES, LATER_USES, Outcome, Reach, Use
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -59,8 +59,10 @@ _RUNNING_USES = {
     "coroutine": frozenset({Use.AWAIT, Use.SCHEDULE}),
     "context": frozenset({Use.ENTER, Use.EXIT}),
     "async context": frozenset({Use.ENTER_ASYNC, Use.EXIT_ASYNC}),
-    "generator": frozenset({Use.ITERATE}),
+    "generator": frozenset({Use.ITERATE, Use.EXHAUST}),
 }
+#: The kinds of function that stop at a ``yield``.
+_SUSPENDING = frozenset({"context", "async context", "generator"})
 
 
 class Part(enum.Enum):
@@ -71,9 +73,9 @@ class Part(enum.Enum):
     WHOLE
         The whole body.
     ENTRY
-        The code before the ``yield`` of a context manager.
+        The code before the first ``yield``.
     EXIT
-        The code after the ``yield`` of a context manager.
+        The code that runs only after a ``yield``.
     """
 
     WHOLE = enum.auto()
@@ -189,15 +191,17 @@ class CallGraph:
         outcome: cabc.Callable[[FunctionInfo], Outcome],
     ) -> Outcome:
         """Return how control can leave one body that a use runs."""
-        if site.use is Use.SCHEDULE or self._kind(body)[0] == "generator":
+        if site.use is Use.SCHEDULE:
             return ANY_OUTCOME
         found = outcome(body)
-        # Entering a generator that does not yield raises, and so does leaving
-        # one that yields again.
+        # Entering a context manager that does not yield raises, and so does
+        # leaving one that yields again. A plain generator can do either.
         match self._part(body, site):
+            case Part.ENTRY if site.use is Use.ITERATE:
+                found = Outcome(max(found.yields, found.returns), found.raises)
             case Part.ENTRY:
                 found = Outcome(found.yields, Reach.YES)
-            case Part.EXIT:
+            case Part.EXIT if site.use is not Use.EXHAUST:
                 found = Outcome(found.resumes, Reach.YES)
         if body.owner is None:
             return found
@@ -257,11 +261,11 @@ class CallGraph:
 
     def _part(self, body: FunctionInfo, site: CallSite) -> Part:
         """Return how much of a body a use runs."""
-        if body is not site.callee or "context" not in self._kind(body)[0]:
+        if body is not site.callee or self._kind(body)[0] not in _SUSPENDING:
             return Part.WHOLE
-        if site.use in EXIT_USES:
+        if site.use in LATER_USES:
             return Part.ENTRY
-        return Part.EXIT if site.use in EXIT_USES.values() else Part.WHOLE
+        return Part.EXIT if site.use in LATER_USES.values() else Part.WHOLE
 
     def _effects(self, site: CallSite) -> cabc.Iterator[tuple[FunctionInfo, Certainty]]:
         """Yield each body a callee owns with the effect of the use on it."""
@@ -271,7 +275,7 @@ class CallGraph:
         if not isinstance(callee, ClassInfo):
             return
         effects: dict[str, Certainty] = {}
-        if site.use not in EXIT_USES.values():
+        if site.use not in LATER_USES.values():
             effects["__init__"] = True
         if site.use is Use.FORWARD:
             effects |= dict.fromkeys(_CONTEXT_METHODS.values(), False)

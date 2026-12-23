@@ -129,6 +129,17 @@ class ExpressionWalker:
         if use in _RAISING_USES:
             self._may_raise()
 
+    def _enter(self, node: ast.expr, use: Use) -> list[CallSite]:
+        """Begin a use that can suspend, and return the sites it may suspend."""
+        start = len(self._recorder.sites)
+        self._expression(node, use)
+        return [site for site in self._recorder.sites[start:] if site.use is use]
+
+    def _finish(self, begun: list[CallSite]) -> None:
+        """Run the rest of each generator whose consumer wants every item."""
+        for site in begun:
+            self._follow(self._recorder.leave(site, is_settled=True))
+
     def _dispatch(self, node: ast.expr, use: Use) -> None:
         """Dispatch one expression."""
         for kind, handler in _EXPRESSIONS.items():
@@ -145,7 +156,9 @@ class ExpressionWalker:
         names = {ref.name for ref in refs if isinstance(ref, ExternalRef)}
         self._receiver(node.func)
         for argument, argument_use in argument_uses(node, names, use):
-            self._expression(argument, argument_use)
+            begun = self._enter(argument, argument_use)
+            if argument_use is Use.ITERATE:
+                self._finish(begun)
         self._use(refs, use, node, is_settled=self._names.covers(node.func))
         if names & EXITS:
             is_exit = len(refs) == 1 and self._names.covers(node.func)
@@ -180,14 +193,16 @@ class ExpressionWalker:
 
     def _yield(self, node: ast.Yield | ast.YieldFrom, _use: Use) -> None:
         """Pass values out, which ends the walk of what entry runs."""
-        if node.value is not None:
-            is_delegating = isinstance(node, ast.YieldFrom)
-            self._expression(node.value, Use.ITERATE if is_delegating else Use.FORWARD)
+        is_delegating = isinstance(node, ast.YieldFrom)
+        use = Use.ITERATE if is_delegating else Use.FORWARD
+        begun = [] if node.value is None else self._enter(node.value, use)
         self._yields.append(self._recorder.reach)
         if self._is_entry:
             self._limit(Reach.NO)
         # The caller can throw an exception in when it resumes the generator.
         self._may_raise()
+        if is_delegating:
+            self._finish(begun)
 
     def _either(self, node: ast.IfExp, use: Use) -> None:
         """Walk each arm of a conditional expression that can be chosen."""
@@ -249,44 +264,60 @@ class ExpressionWalker:
         """Walk a comprehension, whose body a generator expression defers."""
         # Python evaluates the first iterable at once. The rest of a generator
         # expression runs only when something iterates it.
-        is_deferred = isinstance(node, ast.GeneratorExp) and use is not Use.ITERATE
+        is_generator = isinstance(node, ast.GeneratorExp)
+        is_deferred = is_generator and use is not Use.ITERATE
         source = node.generators[0].iter
-        self._expression(source, Use.FORWARD if is_deferred else Use.ITERATE)
-        exits: list[Reach] = []
-        if is_deferred:
-            exits.append(self._recorder.reach)
+        begun = self._enter(source, Use.FORWARD if is_deferred else Use.ITERATE)
+        exits = [] if has_items(source) and not is_deferred else [self._recorder.reach]
         with self._deferred() if is_deferred else self._path(exits):
-            self._clauses(node, exits)
+            skips = self._clauses(node, begun)
+            # A consumer of a generator expression decides whether to go on
+            # after an item, but not after one that a filter rejects.
+            if is_generator:
+                exits.append(self._recorder.reach)
+            else:
+                skips.append(self._recorder.reach)
+            self._join(skips)
+            self._finish(begun)
         self._join(exits)
 
-    def _clauses(self, node: _Comprehension, exits: list[Reach]) -> None:
+    def _clauses(self, node: _Comprehension, begun: list[CallSite]) -> list[Reach]:
         """Walk clauses in order, stopping where no item can get any further."""
-        # Add to ``exits`` how surely control gets to each point that can
-        # reject an item, because the comprehension may end there.
+        # Return how surely control gets to each point that goes on to another
+        # item without producing one. Add to ``begun`` what the clauses iterate.
+        skips: list[Reach] = []
         with contextlib.ExitStack() as conditions:
             for position, clause in enumerate(node.generators):
                 if position:
-                    self._expression(clause.iter, Use.ITERATE)
-                found = has_items(clause.iter)
-                if not found:
-                    exits.append(self._recorder.reach)
-                if found is False:
-                    return
-                self._each([clause.target])
-                if not all(
-                    self._filter(test, conditions, exits) for test in clause.ifs
-                ):
-                    return
+                    begun.extend(self._enter(clause.iter, Use.ITERATE))
+                    if not has_items(clause.iter):
+                        skips.append(self._recorder.reach)
+                if not self._can_pass(clause, conditions, skips):
+                    self._limit(Reach.NO)
+                    break
             self._children(node, Use.FORWARD)
+        return skips
+
+    def _can_pass(
+        self,
+        clause: ast.comprehension,
+        conditions: contextlib.ExitStack,
+        skips: list[Reach],
+    ) -> bool:
+        """Walk one clause and return whether any item can get past it."""
+        if has_items(clause.iter) is False:
+            return False
+        self._each([clause.target])
+        return all(self._filter(test, conditions, skips) for test in clause.ifs)
 
     def _filter(
-        self, test: ast.expr, conditions: contextlib.ExitStack, exits: list[Reach]
+        self, test: ast.expr, conditions: contextlib.ExitStack, skips: list[Reach]
     ) -> bool:
         """Walk one filter and return whether any item can pass it."""
         self._expression(test, Use.CALL)
         truth = evaluate(test, self._assumed)
         if not truth:
-            exits.append(self._recorder.reach)
+            skips.append(self._recorder.reach)
         branch = Branch(ast.unparse(test), value=True, line=test.lineno)
         conditions.enter_context(self._recorder.branch(branch))
         return truth is not False
