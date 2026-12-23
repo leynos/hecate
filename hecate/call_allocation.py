@@ -1,0 +1,87 @@
+"""Decide whether a scanned ``__new__`` returns an instance of its class.
+
+Python runs ``__init__`` only if it does. :mod:`hecate.call_hierarchy` asks this
+of each allocator that a class can reach through ``super()``.
+"""
+
+from __future__ import annotations
+
+import ast
+import collections
+import typing as typ
+
+from .call_refs import ExternalRef, Ref, Scope
+from .scope_names import own_nodes, parameters, statement_names
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
+    from .call_index import FunctionInfo
+
+    type _Resolve = cabc.Callable[[ast.expr, Scope], tuple[Ref, ...]]
+
+_SUPER = (ExternalRef("builtins.super"),)
+
+
+def makes_instance(allocator: FunctionInfo, resolve: _Resolve) -> bool:
+    """Return whether every result of an allocator is visibly a new instance.
+
+    Parameters
+    ----------
+    allocator : FunctionInfo
+        The ``__new__`` method.
+    resolve : cabc.Callable[[ast.expr, Scope], tuple[Ref, ...]]
+        Follows an expression to what it names.
+
+    Returns
+    -------
+    bool
+        ``False`` when any ``return`` may give something else.
+    """
+    body = allocator.node.body
+    made = _names_of_new_instances(allocator, resolve)
+    results = [node.value for node in own_nodes(body) if isinstance(node, ast.Return)]
+    return bool(results) and all(
+        result.id in made
+        if isinstance(result, ast.Name)
+        else _is_new(result, allocator, resolve)
+        for result in results
+    )
+
+
+def _names_of_new_instances(allocator: FunctionInfo, resolve: _Resolve) -> set[str]:
+    """Return the local names that hold a new instance and nothing else."""
+    bindings = list(statement_names(allocator.node.body))
+    count = collections.Counter(name for name, _ in bindings)
+    return {
+        name
+        for name, value in bindings
+        if count[name] == 1 and _is_new(value, allocator, resolve)
+    }
+
+
+def _is_new(value: ast.expr | None, allocator: FunctionInfo, resolve: _Resolve) -> bool:
+    """Return whether a value is what another ``__new__`` made for this class."""
+    match value:
+        case ast.Call(
+            func=ast.Attribute(value=maker, attr="__new__"),
+            args=[ast.Name(id=name), *_],
+        ) if name == _class_name(allocator):
+            scope = Scope(allocator.module, allocator)
+            if isinstance(maker, ast.Call):
+                return resolve(maker.func, scope) == _SUPER
+            return all(_is_builtin(ref) for ref in resolve(maker, scope))
+        case _:
+            return False
+
+
+def _class_name(allocator: FunctionInfo) -> str | None:
+    """Return the parameter that holds the class, if nothing rebinds it."""
+    first = next(iter(parameters(allocator.node.args)), None)
+    bound = {name for name, _ in statement_names(allocator.node.body)}
+    return None if first is None or first.arg in bound else first.arg
+
+
+def _is_builtin(ref: Ref) -> bool:
+    """Return whether a reference is certain to be a built-in type."""
+    return isinstance(ref, ExternalRef) and ref.name.startswith("builtins.")

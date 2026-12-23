@@ -517,6 +517,11 @@ reason = "hecate.call_flow.FlowWalker._leave calls this method through its recor
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"
+full_name = ["hecate.call_hierarchy.ClassHierarchy.keeps_instance"]
+reason = "hecate.call_graph.CallGraph._class_effects calls this method through the resolver's hierarchy attribute for each use that constructs a class."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
 full_name = ["hecate.path_search.Hop.step"]
 reason = "hecate.wiring calls this method for each hop of a path it reports and for the hop that caused a failure."
 

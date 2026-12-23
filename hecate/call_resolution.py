@@ -228,8 +228,8 @@ class Resolver:
                 method = self.hierarchy.method(cls, attr)
                 if method is None:
                     return (Opaque(attr),)
-                is_settled = self.hierarchy.is_settled(method)
-                return (method,) if is_settled else (method, Opaque(attr))
+                doubt = () if method.is_settled else (Opaque(attr),)
+                return (method.function, *doubt)
             case _:
                 return (Opaque(attr),)
 

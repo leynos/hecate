@@ -82,6 +82,35 @@ _CONSTRUCTORS = {
         ),
         "evidenced",
     ),
+    "allocator-makes-another-type": (
+        "def __new__(cls): return int.__new__(int)\ndef __init__(self): target()",
+        "unknown",
+    ),
+    "allocator-makes-a-built-in-subclass": (
+        "def __new__(cls): return str.__new__(cls)\ndef __init__(self): target()",
+        "evidenced",
+    ),
+    "allocator-rebinds-its-class": (
+        (
+            "def __new__(cls):\n    cls = int\n    return object.__new__(cls)\n"
+            "def __init__(self): target()"
+        ),
+        "unknown",
+    ),
+    "allocator-rebinds-the-instance": (
+        (
+            "def __new__(cls):\n    made = object.__new__(cls)\n    made = 0\n"
+            "    return made\ndef __init__(self): target()"
+        ),
+        "unknown",
+    ),
+    "allocator-has-another-result": (
+        (
+            "def __new__(cls):\n    if sys.argv: return 0\n"
+            "    return super().__new__(cls)\ndef __init__(self): target()"
+        ),
+        "unknown",
+    ),
     "allocator-returns-another-type": (
         "def __new__(cls): return 0\ndef __init__(self): target()",
         "unknown",
@@ -98,6 +127,16 @@ def test_construction_runs_both_methods_in_turn(
     body = textwrap.indent(methods, "    ")
     source = f"class Service:\n{body}\ndef run(x):\n    Service()\n"
     assert call_outcome(tmp_path, source) == expected, source
+
+
+def test_delegating_allocator_depends_on_the_next_one(tmp_path: Path) -> None:
+    """``super().__new__`` can lead to a base that makes something else."""
+    source = (
+        "class Base:\n    def __new__(cls): return 0\n"
+        "class Service(Base):\n    def __new__(cls): return super().__new__(cls)\n"
+        "    def __init__(self): target()\ndef run(x):\n    Service()\n"
+    )
+    assert call_outcome(tmp_path, source) == "unknown", source
 
 
 @pytest.mark.timeout(20)

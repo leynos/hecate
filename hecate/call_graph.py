@@ -18,7 +18,7 @@ from .call_index import ClassInfo, FunctionInfo
 from .call_refs import ExternalRef, Scope
 from .call_returns import CallOutcomes
 from .call_sites import ANY_OUTCOME, EXIT_USES, LATER_USES, Outcome, Reach, Use
-from .scope_names import own_nodes, plain_assignment
+from .scope_names import own_nodes
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -222,7 +222,7 @@ class CallGraph:
         returns = max(Reach.DOUBTFUL, found.returns)
         return Outcome(returns, Reach.YES, Reach.DOUBTFUL, Reach.DOUBTFUL)
 
-    def can_enter(self, site: CallSite) -> bool:
+    def can_enter(self, site: CallSite) -> Certainty:
         """Return whether a statement suits the protocol of its context manager.
 
         Parameters
@@ -232,18 +232,21 @@ class CallGraph:
 
         Returns
         -------
-        bool
-            ``False`` when the callee supports only the other statement.
+        Certainty
+            ``None`` when the callee supports only the other statement, and
+            ``False`` when a branch decides whether it supports this one.
         """
         match site.callee:
             case FunctionInfo() as function:
-                return self._runs(function, site.use) is not None
+                return None if self._runs(function, site.use) is None else True
             case ClassInfo() as cls:
                 own, other = (
                     self._resolver.hierarchy.method(cls, _CONTEXT_METHODS[use])
                     for use in (site.use, _OTHER_ENTRY[site.use])
                 )
-                return own is not None or other is None
+                if own is not None:
+                    return own.is_settled
+                return True if other is None else None
             case _:
                 return True
 
@@ -291,15 +294,14 @@ class CallGraph:
         for name, effect in self._class_effects(callee, site.use).items():
             method = hierarchy.method(callee, name)
             if method is not None:
-                yield method, effect and hierarchy.is_settled(method)
+                yield method.function, effect and method.is_settled
 
     def _class_effects(self, cls: ClassInfo, use: Use) -> dict[str, Certainty]:
         """Return the special methods that a use of a class's result runs."""
         effects: dict[str, Certainty] = {}
         if use not in LATER_USES.values():
-            allocator = self._resolver.hierarchy.method(cls, "__new__")
             effects["__new__"] = True
-            effects["__init__"] = allocator is None or _allocates(allocator)
+            effects["__init__"] = self._resolver.hierarchy.keeps_instance(cls)
         if use is Use.FORWARD:
             effects |= dict.fromkeys(_CONTEXT_METHODS.values(), False)
         elif use in _CONTEXT_METHODS:
@@ -340,31 +342,6 @@ class CallGraph:
                     yield name
                 case _:
                     yield None
-
-
-def _allocates(allocator: FunctionInfo) -> bool:
-    """Return whether ``__new__`` visibly returns what another one makes."""
-    # Python runs ``__init__`` only on an instance of the class itself.
-    made = {
-        alias[0].id
-        for node in own_nodes(allocator.node.body)
-        if (alias := plain_assignment(node)) and _is_allocation(alias[1])
-    }
-    return any(
-        _is_allocation(node.value)
-        or (isinstance(node.value, ast.Name) and node.value.id in made)
-        for node in own_nodes(allocator.node.body)
-        if isinstance(node, ast.Return)
-    )
-
-
-def _is_allocation(value: ast.expr | None) -> bool:
-    """Return whether an expression calls some ``__new__`` method."""
-    match value:
-        case ast.Call(func=ast.Attribute(attr="__new__")):
-            return True
-        case _:
-            return False
 
 
 def _may_drop(body: FunctionInfo) -> bool:

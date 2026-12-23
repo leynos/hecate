@@ -12,6 +12,8 @@ import typing as typ
 import pytest
 from call_fixtures import call_outcome
 
+from hecate.obligations import Action
+
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
@@ -121,6 +123,8 @@ def test_global_name_skips_the_enclosing_function(
     tmp_path: Path, declaration: str
 ) -> None:
     """``global`` refers to the module, whatever an outer function binds."""
+    # Either declaration also means that the function may bind the name again,
+    # so neither lookup is evidence. The outer binding alone would look like it.
     source = (
         "def start(): ...\ndef run(x):\n    start = target\n    def helper():\n"
         f"        {declaration} start\n        start()\n    helper()\n"
@@ -167,3 +171,34 @@ def test_discarded_reference_calls_nothing(
         f"    def plain(self): target()\ndef run(x):\n    {statement}\n"
     )
     assert call_outcome(tmp_path, source) == expected, source
+
+
+@pytest.mark.parametrize(
+    ("method", "use"),
+    [
+        ("__call__", "Service()()"),
+        ("__init__", "Service()"),
+        ("start", "Service().start()"),
+        ("__enter__", "with Service(): ..."),
+    ],
+)
+def test_conditional_method_is_never_evidence(
+    tmp_path: Path, method: str, use: str
+) -> None:
+    """Every way to reach a method shares the doubt about its definition."""
+    source = (
+        f"class Service:\n    if False:\n        def {method}(self): target()\n"
+        "    def __exit__(self, *_): ...\n"
+        f"def run(x):\n    {use}\n"
+    )
+    assert call_outcome(tmp_path, source) == "unknown", source
+
+
+def test_conditional_entry_is_not_a_settled_entry(tmp_path: Path) -> None:
+    """An ``enter`` obligation needs the protocol to be defined for certain."""
+    source = (
+        "class target:\n    if sys.argv:\n        def __enter__(self): ...\n"
+        "    def __exit__(self, *_): ...\n"
+        "def run(x):\n    with target(): ...\n"
+    )
+    assert call_outcome(tmp_path, source, Action.ENTER) == "unknown", source

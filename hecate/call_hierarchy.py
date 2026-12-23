@@ -13,6 +13,7 @@ import ast
 import functools
 import typing as typ
 
+from .call_allocation import makes_instance
 from .call_index import CallIndex, ClassInfo, FunctionInfo
 from .call_refs import UNBOUND, ExternalRef, Opaque, Ref, Scope
 
@@ -28,6 +29,22 @@ _PASSIVE_BASES = frozenset({
     "typing.Protocol",
 })
 _CONSTRUCTORS = frozenset({"__init__", "__new__"})
+
+
+class Method(typ.NamedTuple):
+    """A method that a lookup found.
+
+    Attributes
+    ----------
+    function : FunctionInfo
+        The method.
+    is_settled : bool
+        Whether its class certainly leaves it in place. It is ``False`` when a
+        branch defines the method, or a later statement replaces it.
+    """
+
+    function: FunctionInfo
+    is_settled: bool
 
 
 class ClassHierarchy:
@@ -51,7 +68,7 @@ class ClassHierarchy:
         self._resolve = resolve
         self._orders: dict[ClassInfo, tuple[Ref, ...]] = {}
 
-    def method(self, cls: ClassInfo, name: str) -> FunctionInfo | None:
+    def method(self, cls: ClassInfo, name: str) -> Method | None:
         """Return the method that Python would find on a class.
 
         Parameters
@@ -63,30 +80,37 @@ class ClassHierarchy:
 
         Returns
         -------
-        FunctionInfo | None
-            The method, or ``None`` when no scanned class certainly supplies it.
+        Method | None
+            The method, or ``None`` when no scanned class supplies it.
         """
         for item in self._order(cls):
             if not isinstance(item, ClassInfo):
                 return None
             if name in item.methods:
-                return item.methods[name]
+                found = item.methods[name]
+                return Method(found, found.name not in self._index.conditional)
         return None
 
-    def is_settled(self, method: FunctionInfo) -> bool:
-        """Return whether a class body certainly leaves a method in place.
+    def keeps_instance(self, cls: ClassInfo) -> bool:
+        """Return whether calling a class visibly makes an instance of it.
+
+        Python runs ``__init__`` only on an instance of the class itself.
 
         Parameters
         ----------
-        method : FunctionInfo
-            The method to check.
+        cls : ClassInfo
+            The class that is called.
 
         Returns
         -------
         bool
-            ``False`` when a branch or a later assignment decides.
+            ``False`` when a scanned ``__new__`` may return something else.
         """
-        return method.name not in self._index.conditional
+        return all(
+            makes_instance(item.methods["__new__"], self._resolve)
+            for item in self._order(cls)
+            if isinstance(item, ClassInfo) and "__new__" in item.methods
+        )
 
     @functools.cached_property
     def hooks(self) -> tuple[FunctionInfo, ...]:

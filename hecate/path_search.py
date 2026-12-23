@@ -215,6 +215,5 @@ class PathSearch:
         if site.use is Use.REFER:
             return False
         if site.use in _ACTION_USES[action]:
-            can_act = action is not Action.ENTER or self._graph.can_enter(site)
-            return True if can_act else None
+            return self._graph.can_enter(site) if action is Action.ENTER else True
         return False if site.use is Use.FORWARD else None

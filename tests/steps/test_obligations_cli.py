@@ -362,7 +362,7 @@ def test_construction_is_named_as_the_cause(
         ("asyncio.create_task(refresh())", "await", "missing"),
         ("asyncio.create_task(asyncio.wait_for(refresh(), 5))", "call", "evidenced"),
         ("asyncio.create_task(asyncio.wait_for(refresh(), 5))", "await", "missing"),
-        ("asyncio.create_task(asyncio.shield(refresh()))", "call", "evidenced"),
+        ("asyncio.ensure_future(asyncio.shield(refresh()))", "call", "evidenced"),
         ("await asyncio.gather(refresh())", "await", "evidenced"),
         ("await refresh()", "enter", "missing"),
         ("print(refresh)", "call", "unknown"),

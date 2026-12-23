@@ -267,7 +267,8 @@ and of several origins.
 returns before parsing anything when the configuration declares no obligation.
 Otherwise `call_index.py` records every definition, and `call_resolution.py`
 follows a called expression to one of them, with help from `call_locals.py` for
-the names a function binds and `call_hierarchy.py` for the bases of a class.
+the names a function binds and `call_hierarchy.py` for the bases of a class,
+which uses `call_allocation.py` to tell whether `__init__` runs.
 `scope_names.py` lists what one scope binds and which bindings depend on a
 branch. `call_flow.py` walks a function in statement order, `call_iteration.py`
 walks comprehensions and `yield` expressions, `call_contexts.py` walks its

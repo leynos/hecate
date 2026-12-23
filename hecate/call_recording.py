@@ -120,7 +120,8 @@ class SiteRecorder:
                     case InstanceRef(cls=cls):
                         method = self._resolver.hierarchy.method(cls, "__call__")
                         if method is not None:
-                            self.append(method, use, node)
+                            with self.certainty(is_settled=method.is_settled):
+                                self.append(method.function, use, node)
                     case Opaque(attribute=attribute):
                         self._append_opaque(attribute, use, node)
         is_known = len(refs) == 1 and not isinstance(refs[0], Opaque)
