@@ -31,7 +31,8 @@ class ArchitectureCheckResult:
     """Result from checking configured package roots.
 
     ``config_path`` is the file that declares the assertions, or an empty
-    string when the configuration did not come from one.
+    string when the configuration did not come from one. ``packages_key`` is the
+    TOML key or command-line option that declared the packages.
     """
 
     violations: tuple[ArchitectureViolation, ...]
@@ -42,6 +43,7 @@ class ArchitectureCheckResult:
     warnings: tuple[ArchitectureWarning, ...] = ()
     assertions: tuple[AssertionResult, ...] = ()
     config_path: str = ""
+    packages_key: str = "tool.hecate.package"
 
     @property
     def ok(self) -> bool:
@@ -102,6 +104,7 @@ def check_architecture(config: HecateConfig) -> ArchitectureCheckResult:
             config.assertions, policy=config.policy, origins=ctx.origins
         ),
         config_path=str(config.source_path or ""),
+        packages_key=config.packages_key,
     )
 
 

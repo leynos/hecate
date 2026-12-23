@@ -6,7 +6,7 @@ import json
 import typing as typ
 
 from .checker import ArchitectureCheckResult
-from .policy_report import assertion_record, render_assertion
+from .policy_report import PolicySource, assertion_record, render_assertion
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -161,11 +161,16 @@ def _always_rendered_lines(result: ArchitectureCheckResult) -> cabc.Iterator[str
     yield from (failure.render() for failure in result.coverage_failures)
     yield from (diagnostic.render() for diagnostic in result.unclassified_modules)
     yield from (
-        render_assertion(item, result.config_path)
+        render_assertion(item, _policy_source(result))
         for item in result.assertions
         if item.is_failure
     )
     yield from (warning.render() for warning in result.warnings)
+
+
+def _policy_source(result: ArchitectureCheckResult) -> PolicySource:
+    """Return where the checked policy was written."""
+    return PolicySource(result.config_path, result.packages_key)
 
 
 def _coverage_warning_lines(result: ArchitectureCheckResult) -> cabc.Iterator[str]:
@@ -284,6 +289,6 @@ def _optional_json_sections(
     }
     if result.assertions:
         sections["assertions"] = [
-            assertion_record(item, result.config_path) for item in result.assertions
+            assertion_record(item, _policy_source(result)) for item in result.assertions
         ]
     return sections

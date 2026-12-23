@@ -11,22 +11,27 @@ import enum
 
 
 class PolicyPart(enum.Enum):
-    """A part of the policy that can decide an outcome."""
+    """A part of the policy that can decide an outcome.
+
+    Attributes
+    ----------
+    ASSERTIONS
+        The named expectations about the policy.
+    EXCEPTIONS
+        The documented exemptions from the policy.
+    EXTERNAL_SCOPE
+        The choice to check external packages.
+    GROUPS
+        The module groups and their grants.
+    PACKAGES
+        The scanned packages.
+    """
 
     ASSERTIONS = enum.auto()
-    """The named expectations about the policy."""
-
     EXCEPTIONS = enum.auto()
-    """The documented exemptions from the policy."""
-
     EXTERNAL_SCOPE = enum.auto()
-    """The choice to check external packages."""
-
     GROUPS = enum.auto()
-    """The module groups and their grants."""
-
     PACKAGES = enum.auto()
-    """The scanned packages."""
 
 
 @dc.dataclass(frozen=True, slots=True)

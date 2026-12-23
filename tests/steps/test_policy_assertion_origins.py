@@ -10,6 +10,7 @@ from .assertion_fixtures import (
     NARROW_GROUPS,
     assertion_payload,
     policy,
+    run_check,
     write_package,
 )
 
@@ -96,3 +97,37 @@ def test_forbidden_origin_fails_a_weaker_expectation(
     assert (status, record["actual"]) == (1, "forbidden"), (
         f"the violation must outrank the expected gap: {record}"
     )
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        ('root_packages = ["app"]', (), "tool.hecate.root_packages"),
+        (
+            '[[tool.hecate.package]]\nname = "app"\nroot = "app"',
+            (),
+            "tool.hecate.package",
+        ),
+        ('root_packages = ["elsewhere"]', ("--package", "app"), "--package"),
+    ],
+    ids=["root-packages", "package-tables", "command-line"],
+)
+def test_unresolved_origin_names_the_declared_packages(
+    tmp_path: Path,
+    capsys: CaptureFixture[str],
+    case: tuple[str, tuple[str, ...], str],
+) -> None:
+    """The location exists in the policy, or names the option that replaced it."""
+    declaration, flags, location = case
+    write_package(tmp_path)
+    barrel = tmp_path / "app" / "storage" / "store.py"
+    barrel.write_text("from app.absent import Store\n", encoding="utf-8")
+    controls = (("gap", "app.bootstrap", "app.storage.store.Store", "allowed"),)
+    toml = policy(controls=controls, settings="")
+    toml = toml.replace('root_packages = ["app"]', declaration, 1)
+    if flags:
+        flags = (*flags, "--root", str(tmp_path / "app"))
+    _, (record,) = assertion_payload(tmp_path, capsys, toml, *flags)
+    _, report = run_check(tmp_path, capsys, toml, *flags)
+    assert record["responsible"]["location"] == location, record
+    assert f"from {location}: 'app.absent" in report, report

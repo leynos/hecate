@@ -178,7 +178,9 @@ HEC003: assertion 'Services stay independent of storage' failed
 
 The line gives the assertion and its location, the evaluated pair, the expected
 and actual decisions, the matched groups and the entry responsible. Locations
-use zero-based positions within each TOML array.
+use zero-based positions within each TOML array. An import that resolves to no
+scanned module is located at the key that declares the packages, or at
+`--package` when that option replaced them.
 
 ### Assertion outcomes
 

@@ -27,25 +27,30 @@ ASSERTION_RULE_ID = "HEC003"
 
 
 class AssertionOutcome(enum.StrEnum):
-    """The decision an assertion expects or receives."""
+    """The decision an assertion expects or receives.
+
+    Attributes
+    ----------
+    ALLOWED
+        The policy permits the dependency.
+    WARNED
+        The policy tolerates the dependency as a warning.
+    FORBIDDEN
+        The policy prohibits the dependency.
+    IGNORED
+        A documented exception exempts the dependency.
+    UNCHECKED
+        An endpoint is unclassified, unresolved, or an unclaimed external name.
+    UNMATCHED
+        A selector names nothing in the scanned tree. This never passes.
+    """
 
     ALLOWED = "allowed"
-    """The policy permits the dependency."""
-
     WARNED = "warned"
-    """The policy tolerates the dependency as a warning."""
-
     FORBIDDEN = "forbidden"
-    """The policy prohibits the dependency."""
-
     IGNORED = "ignored"
-    """A documented exception exempts the dependency."""
-
     UNCHECKED = "unchecked"
-    """An endpoint is unclassified, unresolved, or an unclaimed external name."""
-
     UNMATCHED = "unmatched"
-    """A selector names nothing in the scanned tree. This never passes."""
 
 
 #: The outcomes a configuration may expect, in documented order.

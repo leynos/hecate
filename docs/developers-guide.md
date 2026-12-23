@@ -245,7 +245,9 @@ the configuration file. It names the entries behind a result with the
 `PolicyEntry` references in `policy_entries.py`. `policy_report.py` turns those
 into TOML keys and holds the text and JSON forms. A new kind of entry needs a
 `PolicyPart` member and a key in `policy_report.py`; a test fails if the key is
-missing. `tests/test_assertion_evaluation.py` runs the evaluator without a file.
+missing. A policy can declare its packages in several ways, so the loader
+records the one it used in `packages_key`. `tests/test_assertion_evaluation.py`
+runs the evaluator without a file.
 
 A target can reach several origins through re-exports. `_rank` selects the
 decision that speaks for all of them, putting any unexpected one first.
