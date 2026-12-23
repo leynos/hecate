@@ -17,6 +17,7 @@ from hecate.namespaces import ModuleNamespace
 from hecate.origins import OriginIndex
 from hecate.policy import ArchitecturePolicy, ModuleGroup
 from hecate.policy_entries import PolicyEntry, PolicyPart
+from hecate.policy_keys import PolicyKeys
 from hecate.policy_report import PolicySource, entry_key
 
 _ORIGINS = OriginIndex(
@@ -59,7 +60,7 @@ def test_evaluation_needs_only_the_policy_and_origins() -> None:
 
 def test_every_policy_part_has_a_configuration_key() -> None:
     """The report must be able to locate whatever the evaluator blames."""
-    source = PolicySource("architecture.toml", "tool.hecate.root_packages")
+    source = PolicySource("architecture.toml", PolicyKeys())
     keys = {entry_key(PolicyEntry(part), source) for part in PolicyPart}
     assert len(keys) == len(PolicyPart), f"parts must not share a key: {keys}"
     entry = PolicyEntry(PolicyPart.GROUPS, 2, "prefixes", 1)

@@ -14,12 +14,12 @@ from .policy_entries import PolicyEntry, PolicyPart
 
 if typ.TYPE_CHECKING:
     from .assertions import AssertionResult, GroupMatch
+    from .policy_keys import PolicyKeys
 
-#: The keys that never vary. A policy can declare its packages in several ways.
+#: The parts with a single key. :class:`PolicyKeys` holds the other two.
 _KEYS = {
     PolicyPart.ASSERTIONS: "assertions",
     PolicyPart.EXCEPTIONS: "ignore_imports",
-    PolicyPart.EXTERNAL_SCOPE: "include_external_packages",
     PolicyPart.GROUPS: "groups",
 }
 
@@ -32,12 +32,12 @@ class PolicySource:
     ----------
     path : str
         The configuration file, or an empty string when there is none.
-    packages_key : str
-        The TOML key or command-line option that declared the packages.
+    keys : PolicyKeys
+        What supplied the settings that have several possible sources.
     """
 
     path: str
-    packages_key: str
+    keys: PolicyKeys
 
 
 def entry_key(entry: PolicyEntry, source: PolicySource) -> str:
@@ -54,10 +54,12 @@ def entry_key(entry: PolicyEntry, source: PolicySource) -> str:
     -------
     str
         A dotted TOML key, such as ``tool.hecate.groups[2].prefixes[0]``, or
-        ``--package`` when the command line supplied the packages.
+        the command-line option that replaced it.
     """
     if entry.part is PolicyPart.PACKAGES:
-        return source.packages_key
+        return source.keys.packages
+    if entry.part is PolicyPart.EXTERNAL_SCOPE:
+        return source.keys.external_scope
     index = "" if entry.index is None else f"[{entry.index}]"
     field = "" if entry.field is None else f".{entry.field}"
     position = "" if entry.position is None else f"[{entry.position}]"

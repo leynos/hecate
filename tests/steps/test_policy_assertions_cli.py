@@ -247,24 +247,42 @@ def test_weaker_outcome_never_satisfies_a_prohibition(
     )
 
 
+_ENABLED = "include_external_packages = true"
+_SCOPE_KEY = "tool.hecate.include_external_packages"
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        (
+            _ENABLED,
+            ("--no-include-external-packages",),
+            "--no-include-external-packages",
+        ),
+        ("include_external_packages = false", (), _SCOPE_KEY),
+        ("", (), f"{_SCOPE_KEY} (default)"),
+    ],
+    ids=["command-line", "configured", "default"],
+)
 def test_disabled_external_checks_do_not_prohibit(
-    tmp_path: Path, capsys: CaptureFixture[str]
+    tmp_path: Path, capsys: CaptureFixture[str], case: tuple[str, tuple[str, ...], str]
 ) -> None:
-    """A claimed package is still unchecked while external checks are off."""
+    """A claimed package is unchecked, and the report names what disabled it."""
+    settings, flags, location = case
     controls = _single("app.prompt", "falcon", "forbidden")
-    toml = policy(controls=controls)
-    status, report = run_check(tmp_path, capsys, toml)
+    status, report = run_check(tmp_path, capsys, policy(controls=controls))
     assert status == 0, report
-    status, (record,) = assertion_payload(
-        tmp_path, capsys, toml, "--no-include-external-packages"
-    )
+    toml = policy(controls=controls, settings=settings)
+    status, (record,) = assertion_payload(tmp_path, capsys, toml, *flags)
     assert (status, record["actual"]) == (1, "unchecked"), (
         f"a disabled check must not count as a prohibition: {record}"
     )
-    assert record["responsible"] == {
-        "location": "tool.hecate.include_external_packages",
-        "detail": "checks on external packages are disabled",
-    }, "the disabled setting must be named as the cause"
+    detail = "checks on external packages are disabled"
+    assert record["responsible"] == {"location": location, "detail": detail}, (
+        "the setting that disabled the check must be named as the cause"
+    )
+    _, report = run_check(tmp_path, capsys, toml, *flags)
+    assert f"from {location}: {detail}" in report, report
 
 
 def test_unmatched_ignore_does_not_hide_the_assertion(

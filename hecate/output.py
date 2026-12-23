@@ -170,7 +170,7 @@ def _always_rendered_lines(result: ArchitectureCheckResult) -> cabc.Iterator[str
 
 def _policy_source(result: ArchitectureCheckResult) -> PolicySource:
     """Return where the checked policy was written."""
-    return PolicySource(result.config_path, result.packages_key)
+    return PolicySource(result.config_path, result.policy_keys)
 
 
 def _coverage_warning_lines(result: ArchitectureCheckResult) -> cabc.Iterator[str]:

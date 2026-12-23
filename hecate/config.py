@@ -36,6 +36,7 @@ from .policy import (
     Severity,
     UnclassifiedModules,
 )
+from .policy_keys import PolicyKeys, external_scope_key
 
 if typ.TYPE_CHECKING:
     from .assertions import PolicyAssertion
@@ -53,8 +54,8 @@ class PackageRoot:
 class HecateConfig:
     """Complete checker configuration.
 
-    ``packages_key`` is the TOML key or command-line option that declared the
-    packages, so that a report can point at whichever one the user wrote.
+    ``policy_keys`` names the TOML keys or command-line options that supplied
+    the settings, so that a report can point at whatever the user wrote.
     """
 
     packages: tuple[PackageRoot, ...]
@@ -64,7 +65,7 @@ class HecateConfig:
     show_coverage: bool = False
     fail_on_unmatched_ignore: bool = False
     assertions: tuple[PolicyAssertion, ...] = ()
-    packages_key: str = "tool.hecate.package"
+    policy_keys: PolicyKeys = dc.field(default_factory=PolicyKeys)
 
 
 @dc.dataclass(frozen=True)
@@ -164,7 +165,13 @@ def load_config(
         assertions=parse_assertions(
             data, config_path, default_rule_id=policy.default_rule_id
         ),
-        packages_key=packages_key,
+        policy_keys=PolicyKeys(
+            packages_key,
+            external_scope_key(
+                is_configured="include_external_packages" in data,
+                override=ov.include_external_packages,
+            ),
+        ),
     )
 
 

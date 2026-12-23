@@ -1,4 +1,10 @@
-"""Loading of ``tool.hecate.assertions``."""
+"""Load and validate ``tool.hecate.assertions``.
+
+Reject malformed or duplicate assertions, and a ``default_rule_id`` that takes
+their reserved identifier, before anything evaluates them.
+:func:`hecate.config.load_config` calls :func:`parse_assertions`, and
+:mod:`hecate.assertions` holds the model.
+"""
 
 from __future__ import annotations
 

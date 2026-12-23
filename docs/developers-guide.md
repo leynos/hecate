@@ -245,16 +245,19 @@ the configuration file. It names the entries behind a result with the
 `PolicyEntry` references in `policy_entries.py`. `policy_report.py` turns those
 into TOML keys and holds the text and JSON forms. A new kind of entry needs a
 `PolicyPart` member and a key in `policy_report.py`; a test fails if the key is
-missing. A policy can declare its packages in several ways, so the loader
-records the one it used in `packages_key`. `tests/test_assertion_evaluation.py`
-runs the evaluator without a file.
+missing. The packages and the external scope can come from more than one key or
+option, so the loader records the one it used in `policy_keys.py`'s
+`PolicyKeys`. `tests/test_assertion_evaluation.py` runs the evaluator without a
+file.
 
 A target can reach several origins through re-exports. `_rank` selects the
 decision that speaks for all of them, putting any unexpected one first.
 `UNMATCHED` stays outside `EXPECTABLE_OUTCOMES`, so a configuration can never
 accept a stale selector. `tests/test_assertion_parity.py` writes every asserted
 pair as a real import and compares the two verdicts. Extend it when a policy
-rule adds an outcome.
+rule adds an outcome. `tests/test_assertion_properties.py` makes the same
+comparison under generated policies, and checks the precedence of exceptions
+and of several origins.
 
 ### The stdlib `ast` import-analysis engine
 
