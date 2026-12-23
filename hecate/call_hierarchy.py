@@ -69,7 +69,7 @@ class ClassHierarchy:
         index: CallIndex,
         resolve: cabc.Callable[[ast.expr, Scope], tuple[Ref, ...]],
     ) -> None:
-        """Start with no class ordered."""
+        """Start with no class examined."""
         self._index = index
         self._resolve = resolve
         self._orders: dict[ClassInfo, tuple[Ref, ...]] = {}
@@ -89,13 +89,34 @@ class ClassHierarchy:
         Method | None
             The method, or ``None`` when no scanned class supplies it.
         """
-        for item in self._order(cls):
-            if not isinstance(item, ClassInfo):
-                return None
-            if name in item.methods:
-                found = item.methods[name]
-                return Method(found, found.name not in self._index.conditional)
-        return None
+        item = self._supplier(cls, name)
+        if not isinstance(item, ClassInfo) or name not in item.methods:
+            return None
+        return Method(item.methods[name], not self._is_doubtful(cls, item, name))
+
+    def is_replaced(self, cls: ClassInfo, name: str) -> bool:
+        """Return whether something other than one plain method may be found.
+
+        Parameters
+        ----------
+        cls : ClassInfo
+            The class to search.
+        name : str
+            The method's unqualified name.
+
+        Returns
+        -------
+        bool
+            ``True`` when the name is assigned, a branch binds it, or the
+            source does not settle which base supplies it.
+        """
+        item = self._supplier(cls, name)
+        if isinstance(item, ClassInfo):
+            return self._is_doubtful(cls, item, name)
+        # A base outside the scan may leave the name to a later one.
+        return isinstance(item, Opaque) or any(
+            later.binds(name) for later in self._scanned(cls)
+        )
 
     def supports(self, cls: ClassInfo, name: str) -> bool | None:
         """Return whether instances of a class have a method.
@@ -116,16 +137,14 @@ class ClassHierarchy:
         found = self.method(cls, name)
         if found is not None:
             return found.is_settled
-        order = self._order(cls)
-        if any(
-            isinstance(item, ExternalRef) and (item.name, name) in _KNOWN_METHODS
-            for item in order
-        ):
-            return True
-        is_known = name not in self._index.fields and all(
-            _is_plain(item) for item in order
-        )
-        return None if is_known else False
+        if name in self._index.fields:
+            return False
+        for item in self._order(cls):
+            if isinstance(item, ExternalRef) and (item.name, name) in _KNOWN_METHODS:
+                return True
+            if not _is_plain(item):
+                return False
+        return None
 
     def keeps_instance(self, cls: ClassInfo) -> bool:
         """Return whether calling a class visibly makes an instance of it.
@@ -144,8 +163,8 @@ class ClassHierarchy:
         """
         return all(
             makes_instance(item.methods["__new__"], self._resolve)
-            for item in self._order(cls)
-            if isinstance(item, ClassInfo) and "__new__" in item.methods
+            for item in self._scanned(cls)
+            if "__new__" in item.methods
         )
 
     @functools.cached_property
@@ -160,10 +179,28 @@ class ClassHierarchy:
         return tuple(
             method
             for cls in self._index.classes.values()
-            if not all(isinstance(item, ClassInfo) for item in self._order(cls))
+            if len(self._scanned(cls)) < len(self._order(cls))
             for name, method in cls.methods.items()
             if name not in _CONSTRUCTORS
         )
+
+    def _supplier(self, cls: ClassInfo, name: str) -> Ref | None:
+        """Return the first class or outside base that could supply a name."""
+        for item in self._order(cls):
+            if not isinstance(item, ClassInfo) or item.binds(name):
+                return item
+        return None
+
+    def _is_doubtful(self, cls: ClassInfo, item: ClassInfo, name: str) -> bool:
+        """Return whether something may hide what one base supplies to a class."""
+        if name in item.assigned or item.methods[name].name in self._index.conditional:
+            return True
+        stores = self._index.stores.get(name, set())
+        return None in stores or any(base.node in stores for base in self._scanned(cls))
+
+    def _scanned(self, cls: ClassInfo) -> list[ClassInfo]:
+        """Return a class and its scanned bases in resolution order."""
+        return [item for item in self._order(cls) if isinstance(item, ClassInfo)]
 
     def _order(self, cls: ClassInfo) -> tuple[Ref, ...]:
         """Return a class and its bases in method resolution order."""
@@ -185,6 +222,11 @@ class ClassHierarchy:
             ref for ref in self._resolve(generic, Scope(cls.module)) if ref != UNBOUND
         ]
         found = refs[0] if len(refs) == 1 else Opaque()
+        if isinstance(generic, ast.Call):
+            # What an outside function builds holds no scanned method.
+            maker = self._resolve(generic.func, Scope(cls.module))
+            if all(isinstance(ref, ExternalRef) for ref in maker):
+                found = ExternalRef(ast.unparse(generic))
         if not (isinstance(found, ExternalRef) and found.name in _PASSIVE_BASES):
             yield found
 

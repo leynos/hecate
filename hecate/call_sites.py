@@ -111,6 +111,14 @@ EXIT_USES = {Use.ENTER: Use.EXIT, Use.ENTER_ASYNC: Use.EXIT_ASYNC}
 #: How each use that can suspend its callee goes on to run the rest of it.
 LATER_USES = {**EXIT_USES, Use.ITERATE: Use.EXHAUST}
 
+#: The method that each use of a context manager calls.
+CONTEXT_METHODS = {
+    Use.ENTER: "__enter__",
+    Use.EXIT: "__exit__",
+    Use.ENTER_ASYNC: "__aenter__",
+    Use.EXIT_ASYNC: "__aexit__",
+}
+
 #: What to expect of a call when the source does not say more.
 ANY_OUTCOME = Outcome(Reach.YES, Reach.YES)
 
@@ -275,3 +283,24 @@ def _first_argument_use(names: set[str], use: Use) -> Use:
         if name in _RUNNERS:
             return _RUNNERS[name]
     return Use.FORWARD
+
+
+def special_methods(use: Use) -> tuple[str, ...]:
+    """Return the methods that Python may call when a class is used.
+
+    Parameters
+    ----------
+    use : Use
+        What the code does with the result of calling the class.
+
+    Returns
+    -------
+    tuple[str, ...]
+        The constructors, and the methods of each protocol that applies.
+    """
+    constructors = ("__new__", "__init__")
+    if use in EXIT_USES:
+        return *constructors, CONTEXT_METHODS[use], CONTEXT_METHODS[EXIT_USES[use]]
+    if use is Use.FORWARD:
+        return *constructors, *CONTEXT_METHODS.values()
+    return constructors

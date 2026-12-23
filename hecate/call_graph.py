@@ -17,7 +17,15 @@ from .call_flow import FlowWalker
 from .call_index import ClassInfo, FunctionInfo
 from .call_refs import ExternalRef, Scope
 from .call_returns import CallOutcomes
-from .call_sites import ANY_OUTCOME, EXIT_USES, LATER_USES, Outcome, Reach, Use
+from .call_sites import (
+    ANY_OUTCOME,
+    CONTEXT_METHODS,
+    EXIT_USES,
+    LATER_USES,
+    Outcome,
+    Reach,
+    Use,
+)
 from .scope_names import own_nodes
 
 if typ.TYPE_CHECKING:
@@ -45,13 +53,6 @@ _TRANSPARENT_DECORATORS = frozenset({
     "typing.final",
     "typing.override",
 })
-#: The method that each use of a context manager calls.
-_CONTEXT_METHODS = {
-    Use.ENTER: "__enter__",
-    Use.EXIT: "__exit__",
-    Use.ENTER_ASYNC: "__aenter__",
-    Use.EXIT_ASYNC: "__aexit__",
-}
 #: The methods whose result Python awaits. It uses what the others return.
 _AWAITED_METHODS = frozenset({"__aenter__", "__aexit__"})
 
@@ -182,10 +183,10 @@ class CallGraph:
         self, outcome: cabc.Callable[[FunctionInfo], Outcome], site: CallSite
     ) -> Outcome:
         """Return how control can leave a use of a callable."""
-        if site.use in EXIT_USES and not self._enters(site):
+        returns = self._entry(site)
+        if returns is Reach.NO:
             return Outcome(Reach.NO, Reach.YES)
         bodies = [body for body, effect in self._effects(site) if effect]
-        returns = Reach.YES
         raises = Reach.NO if bodies else Reach.YES
         yields = passes = Reach.DOUBTFUL
         for body in bodies:
@@ -245,16 +246,21 @@ class CallGraph:
                 # Python looks for both methods before it calls either.
                 uses = (site.use, EXIT_USES[site.use])
                 supports = [
-                    self._resolver.hierarchy.supports(cls, _CONTEXT_METHODS[use])
+                    self._resolver.hierarchy.supports(cls, CONTEXT_METHODS[use])
                     for use in uses
                 ]
                 return None if None in supports else all(supports)
             case _:
                 return True
 
-    def _enters(self, site: CallSite) -> bool:
-        """Return whether a use enters its callee without certainly raising."""
-        return site.use in EXIT_USES and self.can_enter(site) is not None
+    def _entry(self, site: CallSite) -> Reach:
+        """Return how surely a statement can use its context manager."""
+        if site.use not in EXIT_USES:
+            return Reach.YES
+        support = self.can_enter(site)
+        if support is None:
+            return Reach.NO
+        return Reach.YES if support else Reach.DOUBTFUL
 
     def bodies(self, site: CallSite) -> cabc.Iterator[tuple[Run, bool]]:
         """Yield the code a site runs, and whether that is settled.
@@ -314,9 +320,9 @@ class CallGraph:
             effects["__new__"] = True
             effects["__init__"] = self._resolver.hierarchy.keeps_instance(cls)
         if use is Use.FORWARD:
-            effects |= dict.fromkeys(_CONTEXT_METHODS.values(), False)
-        elif use in EXIT_USES.values() or self._enters(site):
-            effects[_CONTEXT_METHODS[use]] = True
+            effects |= dict.fromkeys(CONTEXT_METHODS.values(), False)
+        elif use in CONTEXT_METHODS and self._entry(site) is not Reach.NO:
+            effects[CONTEXT_METHODS[use]] = self._entry(site) is Reach.YES
         return effects
 
     def _runs(self, function: FunctionInfo, use: Use) -> Certainty:

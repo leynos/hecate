@@ -37,6 +37,44 @@ _LOOKUPS = {
         "evidenced",
     ),
     "passive-first": ("import abc\nclass Child(abc.ABC, Root): ...", "evidenced"),
+    "hidden-by-attribute": ("class Child(Root): start = None", "unknown"),
+    "hidden-in-first-base": (
+        "class Plain: start = None\nclass Child(Plain, Root): ...",
+        "unknown",
+    ),
+    "not-hidden-by-second-base": (
+        "class Plain: start = None\nclass Child(Root, Plain): ...",
+        "evidenced",
+    ),
+    "replaced-from-outside": (
+        "class Child(Root): ...\nChild.start = print",
+        "unknown",
+    ),
+    "replaced-through-self": (
+        "class Child(Root):\n    def __init__(self): self.start = print",
+        "unknown",
+    ),
+    "replaced-by-sibling-base": (
+        (
+            "class Plain:\n    def __init__(self): self.start = print\n"
+            "class Child(Root, Plain): ..."
+        ),
+        "unknown",
+    ),
+    "same-name-in-unrelated-class": (
+        (
+            "class Other:\n    def __init__(self): self.start = print\n"
+            "class Child(Root): ..."
+        ),
+        "evidenced",
+    ),
+    "stored-on-another-parameter": (
+        (
+            "class Other:\n    def fit(self, child): child.start = print\n"
+            "class Child(Root): ..."
+        ),
+        "unknown",
+    ),
     "impossible-order": (
         "class Left(Root): ...\nclass Child(Root, Left): ...",
         "unknown",
@@ -62,6 +100,30 @@ def test_generic_base_supplies_its_methods(tmp_path: Path) -> None:
         "class Child(Root[int]): ...\ndef run(x):\n    Child().start()\n"
     )
     assert call_outcome(tmp_path, source) == "evidenced", source
+
+
+@pytest.mark.parametrize(
+    ("bases", "expected"),
+    [
+        ("Rebound", "unknown"),
+        ("sys.Base, Root", "unknown"),
+        ("sys.Base", "missing"),
+        ("sys.make('Base')", "missing"),
+        ("make('Base')", "unknown"),
+    ],
+    ids=["rebound", "outside-first", "outside", "outside-factory", "own-factory"],
+)
+def test_constructor_of_an_unsettled_base_is_not_ignored(
+    tmp_path: Path, bases: str, expected: str
+) -> None:
+    """A base that may be a scanned class could run its constructor."""
+    source = (
+        "class Root:\n    def __init__(self): target()\n"
+        "class Rebound(Root): ...\ndef make(name): return Root\n"
+        f"class Child({bases}): ...\nRebound = None\n"
+        "def run(x):\n    Child()\n"
+    )
+    assert call_outcome(tmp_path, source) == expected, source
 
 
 _CONSTRUCTORS = {

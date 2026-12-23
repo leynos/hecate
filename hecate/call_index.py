@@ -11,6 +11,7 @@ import ast
 import dataclasses as dc
 import typing as typ
 
+from .call_stores import attribute_stores
 from .scope_names import branch_names, own_nodes, statement_names
 from .source import parse_source
 
@@ -65,12 +66,30 @@ class ClassInfo:
         The definition's syntax tree.
     methods : dict[str, FunctionInfo]
         The methods by unqualified name.
+    assigned : frozenset[str]
+        The names that the body binds by other means than a definition.
     """
 
     name: str
     module: str
     node: ast.ClassDef
     methods: dict[str, FunctionInfo] = dc.field(default_factory=dict)
+    assigned: frozenset[str] = frozenset()
+
+    def binds(self, name: str) -> bool:
+        """Return whether the body defines a method or assigns an attribute.
+
+        Parameters
+        ----------
+        name : str
+            The unqualified name.
+
+        Returns
+        -------
+        bool
+            Whether the body binds the name in any way.
+        """
+        return name in self.methods or name in self.assigned
 
 
 @dc.dataclass(slots=True)
@@ -89,6 +108,9 @@ class CallIndex:
         Functions and methods by unqualified name.
     fields : set[str]
         Attribute names that a class or an assignment gives a value.
+    stores : dict[str, set[ast.ClassDef | None]]
+        The classes whose methods assign each attribute name through ``self``,
+        and ``None`` for an assignment on any other object.
     rebound : set[str]
         Module names whose value depends on control flow or on a call.
     conditional : set[str]
@@ -101,6 +123,7 @@ class CallIndex:
     aliases: dict[str, ast.expr] = dc.field(default_factory=dict)
     by_name: dict[str, list[FunctionInfo]] = dc.field(default_factory=dict)
     fields: set[str] = dc.field(default_factory=set)
+    stores: dict[str, set[ast.ClassDef | None]] = dc.field(default_factory=dict)
     rebound: set[str] = dc.field(default_factory=set)
     conditional: set[str] = dc.field(default_factory=set)
 
@@ -146,10 +169,11 @@ def _index_module(index: CallIndex, source: DiscoveredModule) -> None:
     tree = parse_source(source.source_path)
     _index_body(index, tree.body, _Container(source.module, source))
     _index_module_names(index, tree, source.module)
+    for name, cls in attribute_stores(tree):
+        index.stores.setdefault(name, set()).add(cls)
+        index.fields.add(name)
     for node in ast.walk(tree):
         match node:
-            case ast.Attribute(attr=name, ctx=ast.Store()):
-                index.fields.add(name)
             case ast.Global(names=names):
                 index.rebound.update(f"{source.module}.{name}" for name in names)
             case ast.ClassDef(body=body):
@@ -212,16 +236,19 @@ def _index_function(
 
 def _index_class(index: CallIndex, node: ast.ClassDef, container: _Container) -> None:
     """Index one class and its methods."""
+    assigned = frozenset(
+        name for name, _ in statement_names(node.body, definitions=False)
+    )
     info = ClassInfo(
         name=f"{container.prefix}.{node.name}",
         module=container.source.module,
         node=node,
+        assigned=assigned,
     )
     index.classes[info.name] = info
     nested = _Container(
         info.name, container.source, owner=info, parent=container.parent
     )
     _index_body(index, node.body, nested)
-    replaced = (name for name, _ in statement_names(node.body, definitions=False))
-    doubtful = {*branch_names(node.body), *replaced} & info.methods.keys()
+    doubtful = {*branch_names(node.body), *assigned} & info.methods.keys()
     index.conditional.update(info.methods[name].name for name in doubtful)

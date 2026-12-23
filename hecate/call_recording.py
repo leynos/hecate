@@ -14,7 +14,7 @@ import typing as typ
 
 from .call_index import ClassInfo, FunctionInfo
 from .call_refs import InstanceRef, Opaque
-from .call_sites import LATER_USES, CallSite, Reach, Use
+from .call_sites import LATER_USES, CallSite, Reach, Use, special_methods
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -115,9 +115,13 @@ class SiteRecorder:
         with self.certainty(is_settled=is_settled and len(refs) == 1):
             for ref in refs:
                 match ref:
-                    case FunctionInfo() | ClassInfo():
+                    case FunctionInfo():
+                        self.append(ref, use, node)
+                    case ClassInfo():
+                        self._append_replaced(ref, special_methods(use), node)
                         self.append(ref, use, node)
                     case InstanceRef(cls=cls):
+                        self._append_replaced(cls, ("__call__",), node)
                         method = self._resolver.hierarchy.method(cls, "__call__")
                         if method is not None:
                             with self.certainty(is_settled=method.is_settled):
@@ -126,6 +130,15 @@ class SiteRecorder:
                         self._append_opaque(attribute, use, node)
         is_known = len(refs) == 1 and not isinstance(refs[0], Opaque)
         return self.sites[-1] if is_known and len(self.sites) > count else None
+
+    def _append_replaced(
+        self, cls: ClassInfo, names: tuple[str, ...], node: ast.expr
+    ) -> None:
+        """Add an unidentified callee if a special method may be one."""
+        hierarchy = self._resolver.hierarchy
+        if any(hierarchy.is_replaced(cls, name) for name in names):
+            with self.certainty(is_settled=False):
+                self.append(None, Use.CALL, node)
 
     def _append_opaque(self, attribute: str | None, use: Use, node: ast.expr) -> None:
         """Add every scanned function an unidentified callee could reach."""

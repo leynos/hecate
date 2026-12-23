@@ -203,7 +203,7 @@ _MODULES = {
     "self-referential-alias": ("a = b\nb = a\ndef run():\n    a()", "unknown"),
     "cyclic-bases": (
         "class A(B): ...\nclass B(A): ...\ndef run():\n    A().go()",
-        "missing",
+        "unknown",
     ),
     "inherited-from-outside": (
         (

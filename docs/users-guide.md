@@ -390,10 +390,13 @@ applies to a `match` pattern that the source does not decide.
   scan could define any method, so the bases after it settle nothing. Overrides
   in subclasses are not considered.
 - `with` and `async with` on a class that defines both methods of the protocol.
-  A class that certainly lacks one is never entered, and one that an outside
-  base or a class attribute may complete is `unknown`.
+  A class that certainly lacks one is never entered. If an outside base or an
+  assigned attribute may supply or hide one, both the entry and the code inside
+  the statement are `unknown`. Hecate assumes that a manager it cannot identify
+  works.
 - `__new__` and then `__init__` when a class is called. `__init__` counts only
-  if `__new__` visibly returns a new instance.
+  if `__new__` visibly returns a new instance. A special method that an
+  assignment or a branch may replace is `unknown`.
 - Coroutines when awaited or scheduled, generators when iterated, and context
   managers when entered. Calling one without that step does not run its body.
   The same holds for a generator expression that nothing iterates.

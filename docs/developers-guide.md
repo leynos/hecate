@@ -265,13 +265,14 @@ and of several origins.
 
 `wiring.py` decides each obligation from the searches in `path_search.py`. It
 returns before parsing anything when the configuration declares no obligation.
-Otherwise `call_index.py` records every definition, and `call_resolution.py`
-follows a called expression to one of them, with help from `call_locals.py` for
-the names a function binds and `call_hierarchy.py` for the bases of a class,
-which uses `call_order.py` to put them in order and `call_allocation.py` to
-tell whether `__init__` runs. `scope_names.py` lists what one scope binds and
-which bindings depend on a branch. `call_flow.py` walks a function in statement
-order, `call_iteration.py` walks comprehensions and `yield` expressions,
+Otherwise `call_index.py` records every definition, and `call_stores.py` finds
+the attributes that could hide a method. Then `call_resolution.py` follows a
+called expression to one of them, with help from `call_locals.py` for the names
+a function binds and `call_hierarchy.py` for the bases of a class, which uses
+`call_order.py` to put them in order and `call_allocation.py` to tell whether
+`__init__` runs. `scope_names.py` lists what one scope binds and which bindings
+depend on a branch. `call_flow.py` walks a function in statement order,
+`call_iteration.py` walks comprehensions and `yield` expressions,
 `call_contexts.py` walks its `with` statements and `call_expressions.py` its
 expressions, and together they yield a `CallSite` for each reachable use.
 `call_returns.py` finds the helpers that never return, so that nothing after a
