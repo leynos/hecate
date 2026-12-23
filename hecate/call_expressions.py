@@ -29,7 +29,7 @@ if typ.TYPE_CHECKING:
 type _Comprehension = ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
 
 #: Uses that run methods of the value, which can raise.
-_RAISING_USES = frozenset({Use.AWAIT, Use.ENTER, Use.ITERATE})
+_RAISING_USES = frozenset({Use.AWAIT, Use.ENTER, Use.ENTER_ASYNC, Use.ITERATE})
 #: Expressions that cannot raise by themselves.
 _HARMLESS = (ast.Constant, ast.Tuple, ast.List, ast.Starred)
 
@@ -65,6 +65,8 @@ class ExpressionWalker:
         self._assumed = {**typing_guards(nodes, resolver, self._scope), **assumed}
         self._ends = ends
         self._raises: list[Reach] = []
+        self._yields: list[Reach] = []
+        self._is_entry = False
         self._recorder = SiteRecorder(resolver)
         self._names = SettledNames(resolver, function)
 
@@ -154,12 +156,16 @@ class ExpressionWalker:
     ) -> None:
         """Record a use, and stop if what it runs never comes back."""
         # If the use itself is in doubt, then so is everything after it.
-        site = self._recorder.record(refs, use, node, is_settled=is_settled)
+        self._follow(self._recorder.record(refs, use, node, is_settled=is_settled))
+
+    def _follow(self, site: CallSite | None) -> Outcome:
+        """Continue as surely as control comes back from a use."""
         outcome = ANY_OUTCOME if site is None else self._ends(site)
         self._may_raise(outcome.raises)
         if site is not None:
             least = Reach.NO if site.is_certain else Reach.DOUBTFUL
             self._limit(max(least, outcome.returns))
+        return outcome
 
     def _receiver(self, func: ast.expr) -> None:
         """Walk calls inside the callee, such as ``build().start()``."""
@@ -172,9 +178,16 @@ class ExpressionWalker:
         """Await the operand, whatever happens to its result."""
         self._expression(node.value, Use.AWAIT)
 
-    def _yield_from(self, node: ast.YieldFrom, _use: Use) -> None:
-        """Run the delegated generator."""
-        self._expression(node.value, Use.ITERATE)
+    def _yield(self, node: ast.Yield | ast.YieldFrom, _use: Use) -> None:
+        """Pass values out, which ends the walk of what entry runs."""
+        if node.value is not None:
+            is_delegating = isinstance(node, ast.YieldFrom)
+            self._expression(node.value, Use.ITERATE if is_delegating else Use.FORWARD)
+        self._yields.append(self._recorder.reach)
+        if self._is_entry:
+            self._limit(Reach.NO)
+        # The caller can throw an exception in when it resumes the generator.
+        self._may_raise()
 
     def _either(self, node: ast.IfExp, use: Use) -> None:
         """Walk each arm of a conditional expression that can be chosen."""
@@ -319,7 +332,7 @@ class ExpressionWalker:
 _EXPRESSIONS: dict[typ.Any, cabc.Callable[[ExpressionWalker, typ.Any, Use], None]] = {
     ast.Call: ExpressionWalker._call,
     ast.Await: ExpressionWalker._await,
-    ast.YieldFrom: ExpressionWalker._yield_from,
+    (ast.Yield, ast.YieldFrom): ExpressionWalker._yield,
     ast.IfExp: ExpressionWalker._either,
     ast.BoolOp: ExpressionWalker._connective,
     ast.NamedExpr: ExpressionWalker._walrus,

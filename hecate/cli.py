@@ -110,12 +110,16 @@ def _emit_check_output(
 def _report_unmatched_ignores(
     result: ArchitectureCheckResult, out: _OutputArgs, *, policy: ArchitecturePolicy
 ) -> None:
-    """Name each unused exception, and any assertion that failed with it."""
+    """Name each unused exception, and any other check that needs attention."""
     # An exception that only an assertion exercises counts as unmatched, so
-    # this path must not hide the assertion it affects.
+    # this path must not hide the assertion it affects. An unmet or undecided
+    # obligation has no other place to appear either.
     for unmatched_ignore in result.unmatched_ignores:
         print(f"hecate: unmatched ignore {unmatched_ignore}", file=sys.stderr)
-    if any(item.is_failure for item in result.assertions):
+    has_failed_assertion = any(item.is_failure for item in result.assertions)
+    if has_failed_assertion or not all(
+        item.is_evidenced for item in result.obligations
+    ):
         _emit_check_output(result, out, policy=policy, passed=False)
 
 

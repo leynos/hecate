@@ -1,8 +1,8 @@
 """Breadth-first search for a use that performs a required action.
 
-The search visits each function once, so the first path found is a shortest one.
-It also keeps the first obstacle of each kind, from which :mod:`hecate.wiring`
-explains why a target was not reached.
+The search visits each run of a function once, so the first path found is a
+shortest one. It also keeps the first obstacle of each kind, from which
+:mod:`hecate.wiring` explains why a target was not reached.
 """
 
 from __future__ import annotations
@@ -11,7 +11,8 @@ import collections
 import dataclasses as dc
 import typing as typ
 
-from .call_sites import CallSite, Use
+from .call_graph import Run
+from .call_sites import EXIT_USES, CallSite, Use
 from .obligations import Action, Step
 
 if typ.TYPE_CHECKING:
@@ -20,7 +21,11 @@ if typ.TYPE_CHECKING:
     from .call_graph import CallGraph, Certainty
     from .call_index import ClassInfo, FunctionInfo
 
-_ACTION_USES = {Action.AWAIT: Use.AWAIT, Action.ENTER: Use.ENTER}
+_ACTION_USES = {
+    Action.CALL: frozenset(Use) - {Use.REFER},
+    Action.AWAIT: frozenset({Use.AWAIT}),
+    Action.ENTER: frozenset(EXIT_USES),
+}
 
 type Obstacle = typ.Literal["opaque", "inert", "limit"]
 """Why a search stopped short of the goal.
@@ -86,7 +91,7 @@ class Hop:
         )
 
 
-type _Pending = tuple[FunctionInfo, tuple[Hop, ...]]
+type _Pending = tuple[Run, tuple[Hop, ...]]
 
 
 def search_paths(
@@ -116,7 +121,7 @@ def search_paths(
 
 
 class PathSearch:
-    """One search and its findings, visiting each function at most once.
+    """One search and its findings, visiting each run at most once.
 
     Parameters
     ----------
@@ -142,7 +147,7 @@ class PathSearch:
         self._graph = graph
         self._goal = goal
         self._settled = settled
-        self._visited: set[FunctionInfo] = set()
+        self._visited: set[Run] = set()
         self.path: tuple[Hop, ...] = ()
         self.sites: set[CallSite] = set()
         self.obstacles: dict[Obstacle, Hop] = {}
@@ -155,26 +160,25 @@ class PathSearch:
         root : FunctionInfo
             The entry point.
         """
-        self._visited.add(root)
-        queue: collections.deque[_Pending] = collections.deque([(root, ())])
+        first = Run(root)
+        self._visited.add(first)
+        queue: collections.deque[_Pending] = collections.deque([(first, ())])
         while queue and not self.path:
-            function, path = queue.popleft()
-            queue.extend(self._visit(function, path))
+            run, path = queue.popleft()
+            queue.extend(self._visit(run, path))
 
-    def _visit(
-        self, function: FunctionInfo, path: tuple[Hop, ...]
-    ) -> cabc.Iterator[_Pending]:
-        """Yield the unvisited bodies one function runs, stopping at the goal."""
-        for site in self._graph.sites(function):
+    def _visit(self, run: Run, path: tuple[Hop, ...]) -> cabc.Iterator[_Pending]:
+        """Yield the unvisited code that one run leads to, stopping at the goal."""
+        for site in self._graph.sites(run):
             self.sites.add(site)
-            if self._ends(Hop(function, site, site.is_certain), path):
+            if self._ends(Hop(run.function, site, site.is_certain), path):
                 return
-            yield from self._beyond(function, site, path)
+            yield from self._beyond(run.function, site, path)
 
     def _beyond(
         self, function: FunctionInfo, site: CallSite, path: tuple[Hop, ...]
     ) -> cabc.Iterator[_Pending]:
-        """Claim each unvisited body that one site runs."""
+        """Claim the unvisited code that one site runs."""
         for body, is_certain in self._graph.bodies(site):
             hop = Hop(function, site, is_certain)
             if not self._accepts(hop) or body in self._visited:
@@ -192,7 +196,7 @@ class PathSearch:
             self.obstacles.setdefault("opaque", hop)
         if callee is not self._goal.target:
             return False
-        effect = _satisfies(self._goal.action, hop.site.use)
+        effect = self._satisfies(hop.site)
         if effect is None:
             self.obstacles.setdefault("inert", hop)
             return False
@@ -205,11 +209,12 @@ class PathSearch:
         """Return whether this search may rely on a hop."""
         return hop.is_certain or not self._settled
 
-
-def _satisfies(action: Action, use: Use) -> Certainty:
-    """Return whether a use of the target performs the required action."""
-    if use is Use.REFER:
-        return False
-    if action is Action.CALL or _ACTION_USES[action] is use:
-        return True
-    return False if use is Use.FORWARD else None
+    def _satisfies(self, site: CallSite) -> Certainty:
+        """Return whether a use of the target performs the required action."""
+        action = self._goal.action
+        if site.use is Use.REFER:
+            return False
+        if site.use in _ACTION_USES[action]:
+            can_act = action is not Action.ENTER or self._graph.can_enter(site)
+            return True if can_act else None
+        return False if site.use is Use.FORWARD else None

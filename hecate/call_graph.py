@@ -8,6 +8,8 @@ function runs nothing until something awaits the result.
 from __future__ import annotations
 
 import ast
+import dataclasses as dc
+import enum
 import functools
 import typing as typ
 
@@ -15,7 +17,7 @@ from .call_flow import FlowWalker
 from .call_index import ClassInfo, FunctionInfo, own_nodes
 from .call_refs import ExternalRef, Scope
 from .call_returns import CallOutcomes
-from .call_sites import ANY_OUTCOME, Outcome, Reach, Use
+from .call_sites import ANY_OUTCOME, EXIT_USES, Outcome, Reach, Use
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -27,10 +29,11 @@ if typ.TYPE_CHECKING:
 #: Whether a use has an effect: settled, possible, or None for not at all.
 type Certainty = bool | None
 
-_CONTEXT_DECORATORS = frozenset({
-    "contextlib.asynccontextmanager",
-    "contextlib.contextmanager",
-})
+#: How a function runs when one of these decorates it.
+_CONTEXT_DECORATORS = {
+    "contextlib.asynccontextmanager": "async context",
+    "contextlib.contextmanager": "context",
+}
 #: Decorators after which calling the name still runs the decorated body.
 _TRANSPARENT_DECORATORS = frozenset({
     "abc.abstractmethod",
@@ -41,16 +44,57 @@ _TRANSPARENT_DECORATORS = frozenset({
     "typing.final",
     "typing.override",
 })
-_CONTEXT_METHODS = ("__enter__", "__aenter__", "__exit__", "__aexit__")
+#: The method that each use of a context manager calls.
+_CONTEXT_METHODS = {
+    Use.ENTER: "__enter__",
+    Use.EXIT: "__exit__",
+    Use.ENTER_ASYNC: "__aenter__",
+    Use.EXIT_ASYNC: "__aexit__",
+}
+#: The way to enter that a manager with the other protocol supports.
+_OTHER_ENTRY = {Use.ENTER: Use.ENTER_ASYNC, Use.ENTER_ASYNC: Use.ENTER}
 
 #: The use that runs a body which a plain call only prepares.
 _RUNNING_USES = {
     "coroutine": frozenset({Use.AWAIT, Use.SCHEDULE}),
-    "context": frozenset({Use.ENTER}),
+    "context": frozenset({Use.ENTER, Use.EXIT}),
+    "async context": frozenset({Use.ENTER_ASYNC, Use.EXIT_ASYNC}),
     "generator": frozenset({Use.ITERATE}),
 }
-#: What a use of an instance does to its context-manager methods.
-_INSTANCE_ENTRY: dict[Use, Certainty] = {Use.ENTER: True, Use.FORWARD: False}
+
+
+class Part(enum.Enum):
+    """How much of a function one use runs.
+
+    Attributes
+    ----------
+    WHOLE
+        The whole body.
+    ENTRY
+        The code before the ``yield`` of a context manager.
+    EXIT
+        The code after the ``yield`` of a context manager.
+    """
+
+    WHOLE = enum.auto()
+    ENTRY = enum.auto()
+    EXIT = enum.auto()
+
+
+@dc.dataclass(frozen=True, slots=True)
+class Run:
+    """The code that one use of a callable runs.
+
+    Attributes
+    ----------
+    function : FunctionInfo
+        The function that holds the code.
+    part : Part
+        How much of the function runs.
+    """
+
+    function: FunctionInfo
+    part: Part = Part.WHOLE
 
 
 class CallGraph:
@@ -68,9 +112,9 @@ class CallGraph:
         """Index the mode's assumptions by the function they concern."""
         self._resolver = resolver
         self._assumed: dict[FunctionInfo, dict[str, bool]] = {}
-        self._sites: dict[FunctionInfo, tuple[CallSite, ...]] = {}
+        self._sites: dict[Run, tuple[CallSite, ...]] = {}
         self._outcomes = CallOutcomes(
-            lambda function, ask: self._walk(function, ask)[1]
+            lambda function, ask: self._walker(function, ask).walk()[1]
         )
         for assumption in mode.assumptions if mode else ():
             function = resolver.lookup(assumption.function)
@@ -78,59 +122,116 @@ class CallGraph:
                 assumed = self._assumed.setdefault(function, {})
                 assumed[assumption.expression] = assumption.value
 
-    def sites(self, function: FunctionInfo) -> tuple[CallSite, ...]:
-        """Return the reachable call sites of one function.
+    def sites(self, run: Run) -> tuple[CallSite, ...]:
+        """Return the reachable call sites of one run.
 
         Parameters
         ----------
-        function : FunctionInfo
-            The function to examine.
+        run : Run
+            The code to examine.
 
         Returns
         -------
         tuple[CallSite, ...]
             The sites in source order.
         """
-        if function not in self._sites:
-            self._sites[function], _ = self._walk(function, self._outcomes.of)
-        return self._sites[function]
+        if run not in self._sites:
+            self._sites[run] = self._find(run)
+        return self._sites[run]
 
-    def _walk(
+    def _find(self, run: Run) -> tuple[CallSite, ...]:
+        """Walk the function that holds a run, and keep what the run reaches."""
+        if run.part is Part.EXIT:
+            # Leaving reaches what entering does not, whatever its certainty.
+            entry = self.sites(Run(run.function, Part.ENTRY))
+            before = {dc.replace(site, is_certain=True) for site in entry}
+            return tuple(
+                site
+                for site in self.sites(Run(run.function))
+                if dc.replace(site, is_certain=True) not in before
+            )
+        walker = self._walker(run.function, self._outcomes.of)
+        found, _ = walker.walk(is_entry=run.part is Part.ENTRY)
+        return found
+
+    def _walker(
         self,
         function: FunctionInfo,
         outcome: cabc.Callable[[FunctionInfo], Outcome],
-    ) -> tuple[tuple[CallSite, ...], Outcome]:
-        """Walk one function, given how its callees can end."""
+    ) -> FlowWalker:
+        """Prepare to walk one function, given how its callees can end."""
         assumed = self._assumed.get(function, {})
-        walker = FlowWalker(
+        return FlowWalker(
             self._resolver,
             function,
             assumed,
             functools.partial(self._ends, outcome),
         )
-        return walker.walk()
 
     def _ends(
         self, outcome: cabc.Callable[[FunctionInfo], Outcome], site: CallSite
     ) -> Outcome:
         """Return how control can leave a use of a callable."""
+        bodies = [body for body, effect in self._effects(site) if effect]
+        returns = Reach.YES
+        raises = Reach.NO if bodies else Reach.YES
+        for body in bodies:
+            left = self._outcome_of(body, site, outcome)
+            returns, raises = min(returns, left.returns), max(raises, left.raises)
+        is_dropping = site.use in EXIT_USES.values() and any(map(_may_drop, bodies))
+        suppresses = Reach.DOUBTFUL if is_dropping else Reach.NO
+        return Outcome(returns, raises, suppresses=suppresses)
+
+    def _outcome_of(
+        self,
+        body: FunctionInfo,
+        site: CallSite,
+        outcome: cabc.Callable[[FunctionInfo], Outcome],
+    ) -> Outcome:
+        """Return how control can leave one body that a use runs."""
+        if site.use is Use.SCHEDULE or self._kind(body)[0] == "generator":
+            return ANY_OUTCOME
+        found = outcome(body)
+        # Entering a generator that does not yield raises, and so does leaving
+        # one that yields again.
+        match self._part(body, site):
+            case Part.ENTRY:
+                found = Outcome(found.yields, Reach.YES)
+            case Part.EXIT:
+                found = Outcome(found.resumes, Reach.YES)
+        if body.owner is None:
+            return found
         # A method that never returns is only doubtful, because a subclass can
         # override a base method that raises ``NotImplementedError``.
-        callee = site.callee
-        if isinstance(callee, ClassInfo):
-            callee = self._resolver.method(callee, "__init__")
-        if callee is None or site.use is Use.SCHEDULE:
-            return ANY_OUTCOME
-        kind, _ = self._kind(callee)
-        if kind in {"context", "generator"} or not self._runs(callee, site.use):
-            return ANY_OUTCOME
-        returns, raises = outcome(callee)
-        if callee.owner is None:
-            return Outcome(returns, raises)
-        return Outcome(max(Reach.DOUBTFUL, returns), Reach.YES)
+        return Outcome(max(Reach.DOUBTFUL, found.returns), Reach.YES)
 
-    def bodies(self, site: CallSite) -> cabc.Iterator[tuple[FunctionInfo, bool]]:
-        """Yield each function body a site runs, and whether that is settled.
+    def can_enter(self, site: CallSite) -> bool:
+        """Return whether a statement suits the protocol of its context manager.
+
+        Parameters
+        ----------
+        site : CallSite
+            The call site that enters a scanned function or class.
+
+        Returns
+        -------
+        bool
+            ``False`` when the callee supports only the other statement.
+        """
+        match site.callee:
+            case FunctionInfo() as function:
+                return self._runs(function, site.use) is not None
+            case ClassInfo() as cls:
+                own, other = (
+                    self._resolver.method(cls, _CONTEXT_METHODS[use])
+                    for use in (site.use, _OTHER_ENTRY[site.use])
+                )
+                return own is not None or other is None
+            case _:
+                return True
+
+    def bodies(self, site: CallSite) -> cabc.Iterator[tuple[Run, bool]]:
+        """Yield the code a site runs, and whether that is settled.
 
         Parameters
         ----------
@@ -139,12 +240,28 @@ class CallGraph:
 
         Yields
         ------
-        tuple[FunctionInfo, bool]
-            A function, and whether the site certainly runs its body.
+        tuple[Run, bool]
+            The code, and whether the site certainly runs it.
         """
+        previous: FunctionInfo | None = None
+        is_certain = site.is_certain
         for body, effect in self._effects(site):
-            if effect is not None:
-                yield body, effect and site.is_certain
+            if effect is None:
+                continue
+            # ``__enter__`` runs only if ``__init__`` returns.
+            if previous is not None:
+                ending = self._outcome_of(previous, site, self._outcomes.of)
+                is_certain = is_certain and ending.returns is Reach.YES
+            yield Run(body, self._part(body, site)), effect and is_certain
+            previous = body
+
+    def _part(self, body: FunctionInfo, site: CallSite) -> Part:
+        """Return how much of a body a use runs."""
+        if body is not site.callee or "context" not in self._kind(body)[0]:
+            return Part.WHOLE
+        if site.use in EXIT_USES:
+            return Part.ENTRY
+        return Part.EXIT if site.use in EXIT_USES.values() else Part.WHOLE
 
     def _effects(self, site: CallSite) -> cabc.Iterator[tuple[FunctionInfo, Certainty]]:
         """Yield each body a callee owns with the effect of the use on it."""
@@ -153,8 +270,13 @@ class CallGraph:
             yield callee, self._runs(callee, site.use)
         if not isinstance(callee, ClassInfo):
             return
-        entered = _INSTANCE_ENTRY.get(site.use)
-        effects = {"__init__": True} | dict.fromkeys(_CONTEXT_METHODS, entered)
+        effects: dict[str, Certainty] = {}
+        if site.use not in EXIT_USES.values():
+            effects["__init__"] = True
+        if site.use is Use.FORWARD:
+            effects |= dict.fromkeys(_CONTEXT_METHODS.values(), False)
+        elif site.use in _CONTEXT_METHODS:
+            effects[_CONTEXT_METHODS[site.use]] = True
         for name, effect in effects.items():
             method = self._resolver.method(callee, name)
             if method is not None:
@@ -173,9 +295,10 @@ class CallGraph:
     def _kind(self, function: FunctionInfo) -> tuple[str, bool]:
         """Classify how a function runs, and whether its decorators keep that."""
         names = set(self._decorators(function))
-        is_transparent = names <= _CONTEXT_DECORATORS | _TRANSPARENT_DECORATORS
-        if names & _CONTEXT_DECORATORS:
-            return "context", is_transparent
+        is_transparent = names <= _CONTEXT_DECORATORS.keys() | _TRANSPARENT_DECORATORS
+        for name, kind in _CONTEXT_DECORATORS.items():
+            if name in names:
+                return kind, is_transparent
         nodes = own_nodes(function.node.body)
         if any(isinstance(node, ast.Yield | ast.YieldFrom) for node in nodes):
             return "generator", is_transparent
@@ -193,3 +316,16 @@ class CallGraph:
                     yield name
                 case _:
                     yield None
+
+
+def _may_drop(body: FunctionInfo) -> bool:
+    """Return whether leaving a context manager can drop an exception."""
+    # A generator drops one by catching it, and a method by returning a true
+    # value.
+    for node in own_nodes(body.node.body):
+        match node:
+            case ast.Return(value=None | ast.Constant(value=None | False)):
+                continue
+            case ast.Return() | ast.ExceptHandler() | ast.With() | ast.AsyncWith():
+                return True
+    return False

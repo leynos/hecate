@@ -14,7 +14,7 @@ if typ.TYPE_CHECKING:
     from pathlib import Path
 
 
-def call_outcome(root: Path, source: str) -> str:
+def call_outcome(root: Path, source: str, action: Action = Action.CALL) -> str:
     """Return whether ``app.main.run`` is shown to call ``app.main.target``.
 
     Parameters
@@ -22,7 +22,10 @@ def call_outcome(root: Path, source: str) -> str:
     root : Path
         The directory that receives the package.
     source : str
-        The definitions that follow ``target``, including ``run``.
+        The definitions that follow ``target``, including ``run``. They may
+        define ``target`` again.
+    action : Action
+        How ``run`` must use ``target``.
 
     Returns
     -------
@@ -32,10 +35,16 @@ def call_outcome(root: Path, source: str) -> str:
     package = root / "app"
     package.mkdir()
     (package / "__init__.py").touch()
-    header = "import functools\nimport sys\nimport typing\ndef target(): ...\n"
+    header = "import functools\nimport sys\nimport typing\n"
+    if not {"def target(", "class target:"} & {
+        line.removeprefix("async ")[:length]
+        for line in source.splitlines()
+        for length in (len("def target("), len("class target:"))
+    }:
+        header += "def target(): ...\n"
     text = header + textwrap.dedent(source)
     (package / "main.py").write_text(text, encoding="utf-8")
-    obligation = Obligation("check", "app.main.run", "app.main.target", Action.CALL)
+    obligation = Obligation("check", "app.main.run", "app.main.target", action)
     config = HecateConfig(
         packages=(PackageRoot("app", package),),
         policy=ArchitecturePolicy(groups=()),

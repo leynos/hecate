@@ -252,7 +252,7 @@ existing output.
 An assertion does not count as a use of an `ignore_imports` entry. The entry
 still needs a real import to satisfy `--fail-on-unmatched-ignore`. When that
 flag fails a run with exit code `2`, Hecate still prints the check result if an
-assertion failed.
+assertion failed or an [obligation](#production-obligations) lacks evidence.
 
 ## Production obligations
 
@@ -343,6 +343,10 @@ HEC004: obligation 'The collector owns the log worker' missing in mode 'github'
 A task made with `asyncio.create_task` runs its coroutine, so a path can
 continue through it. It does not satisfy `await`.
 
+`with` and `async with` call different methods, so each satisfies `enter` only
+for a target that supports it. A manager written for the other statement does
+not count.
+
 ### Obligation outcomes
 
 | Outcome     | Meaning                                                         | Exit code        |
@@ -386,6 +390,11 @@ applies to a `match` pattern that the source does not decide.
 - Coroutines when awaited or scheduled, generators when iterated, and context
   managers when entered. Calling one without that step does not run its body.
   The same holds for a generator expression that nothing iterates.
+- The two halves of a context manager. `with` runs `__enter__`, or a decorated
+  generator up to its `yield`, and `async with` runs `__aenter__`. The exit
+  code runs only if control can leave the body, so an endless body never
+  reaches it. If the body can only raise, the code after a `yield` is
+  undecided, because the exception surfaces at the `yield`.
 - Statement order. Code after `return`, `raise`, `sys.exit()` or an endless
   loop is unreachable. So is code after a call to a scanned function that never
   returns, unless it is a method that a subclass could override.

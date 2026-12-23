@@ -502,6 +502,21 @@ reason = "hecate.path_search.PathSearch invokes bodies and sites on the graph it
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"
+full_name = ["hecate.call_graph.CallGraph.can_enter"]
+reason = "hecate.path_search.PathSearch._satisfies calls this method through its graph attribute when the goal action is ENTER."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = ["hecate.call_flow.FlowWalker.walk"]
+reason = "hecate.call_graph.CallGraph calls this method on the walker that its _walker method returns, for call sites and for how a body can end."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = ["hecate.call_recording.SiteRecorder.leave"]
+reason = "hecate.call_flow.FlowWalker._leave calls this method through its recorder attribute for each context that a statement entered."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
 full_name = ["hecate.path_search.Hop.step"]
 reason = "hecate.wiring calls this method for each hop of a path it reports and for the hop that caused a failure."
 

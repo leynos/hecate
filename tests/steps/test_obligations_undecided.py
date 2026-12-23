@@ -71,12 +71,16 @@ _UNKNOWN = {
     ),
     "inherited-from-outside": (
         """
+        import asyncio
         import threading
         from app.workers import log_worker
 
         class Service(threading.Thread):
             def run(self):
-                with log_worker(self):
+                asyncio.run(self.serve())
+
+            async def serve(self):
+                async with log_worker(self):
                     pass
 
         async def collect(github, store):

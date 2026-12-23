@@ -29,7 +29,13 @@ class Use(enum.StrEnum):
     AWAIT
         Await its result.
     ENTER
-        Enter its result as a context manager.
+        Enter its result in a ``with`` statement.
+    ENTER_ASYNC
+        Enter its result in an ``async with`` statement.
+    EXIT
+        Leave the body of that ``with`` statement.
+    EXIT_ASYNC
+        Leave the body of that ``async with`` statement.
     ITERATE
         Iterate its result.
     SCHEDULE
@@ -43,6 +49,9 @@ class Use(enum.StrEnum):
     CALL = "calls"
     AWAIT = "awaits"
     ENTER = "enters"
+    ENTER_ASYNC = "asynchronously enters"
+    EXIT = "exits"
+    EXIT_ASYNC = "asynchronously exits"
     ITERATE = "iterates"
     SCHEDULE = "schedules"
     FORWARD = "passes the result of"
@@ -76,11 +85,23 @@ class Outcome(typ.NamedTuple):
         How surely the call returns.
     raises : Reach
         How surely the call raises an exception.
+    yields : Reach
+        How surely the body gets to a ``yield``.
+    resumes : Reach
+        How surely the body ends normally after a ``yield``.
+    suppresses : Reach
+        How surely leaving a context manager drops the body's exception.
     """
 
     returns: Reach
     raises: Reach
+    yields: Reach = Reach.NO
+    resumes: Reach = Reach.NO
+    suppresses: Reach = Reach.NO
 
+
+#: How a context manager is left after each way to enter it.
+EXIT_USES = {Use.ENTER: Use.EXIT, Use.ENTER_ASYNC: Use.EXIT_ASYNC}
 
 #: What to expect of a call when the source does not say more.
 ANY_OUTCOME = Outcome(Reach.YES, Reach.YES)

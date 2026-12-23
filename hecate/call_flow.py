@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import dataclasses as dc
 import itertools
 import typing as typ
 
 from .call_conditions import evaluate, has_items, matches
 from .call_expressions import ExpressionWalker
-from .call_index import plain_assignment
+from .call_index import FunctionInfo, plain_assignment
 from .call_refs import ExternalRef
 from .call_sites import (
     CallSite,
@@ -36,6 +37,17 @@ if typ.TYPE_CHECKING:
 type _Loop = ast.While | ast.For | ast.AsyncFor
 
 
+@dc.dataclass(slots=True)
+class _Entry:
+    """A context that a statement entered, and how its body can end."""
+
+    sites: list[CallSite]
+    #: How surely the body ends without an exception.
+    calm: Reach = Reach.NO
+    #: How surely the context drops an exception from the body.
+    dropped: Reach = Reach.NO
+
+
 class FlowWalker(ExpressionWalker):
     """Collect the reachable call sites of one function under assumptions.
 
@@ -46,9 +58,17 @@ class FlowWalker(ExpressionWalker):
     _breaks: list[list[Reach]]
     _continues: list[Reach]
     _returns: list[Reach]
+    #: The entries of ``_returns`` that a ``yield`` comes before.
+    _resumed: list[Reach]
 
-    def walk(self) -> tuple[tuple[CallSite, ...], Outcome]:
-        """Walk the whole function body.
+    def walk(self, *, is_entry: bool = False) -> tuple[tuple[CallSite, ...], Outcome]:
+        """Walk the function body.
+
+        Parameters
+        ----------
+        is_entry : bool
+            Whether to stop each path at a ``yield``, as entering a context
+            manager does.
 
         Returns
         -------
@@ -56,10 +76,18 @@ class FlowWalker(ExpressionWalker):
             The call sites in source order, and how the body can end.
         """
         self._breaks, self._continues, self._returns = [], [], []
+        self._resumed, self._yields = [], []
+        self._is_entry = is_entry
         self._suite(self._function.node.body)
-        returns = max([*self._returns, self._recorder.reach])
-        raises = max(self._raises, default=Reach.NO)
-        return tuple(self._recorder.sites), Outcome(returns, raises)
+        end = self._recorder.reach
+        yields = max(self._yields, default=Reach.NO)
+        outcome = Outcome(
+            returns=max([*self._returns, end]),
+            raises=max(self._raises, default=Reach.NO),
+            yields=yields,
+            resumes=min(yields, max([*self._resumed, end])),
+        )
+        return tuple(self._recorder.sites), outcome
 
     def _suite(self, body: list[ast.stmt]) -> None:
         """Walk statements until one that control cannot pass."""
@@ -104,6 +132,8 @@ class FlowWalker(ExpressionWalker):
         """Evaluate the result, then leave the function."""
         self._children(node, Use.FORWARD)
         self._returns.append(self._recorder.reach)
+        if self._yields:
+            self._resumed.append(self._recorder.reach)
         self._limit(Reach.NO)
 
     def _raise(self, node: ast.Raise) -> None:
@@ -190,15 +220,44 @@ class FlowWalker(ExpressionWalker):
         first, *others = node.items
         body: list[ast.stmt] = node.body
         if others:
-            body = [ast.copy_location(ast.With(others, body), node)]
-        self._expression(first.context_expr, Use.ENTER)
-        suppresses = self._suppresses(first.context_expr)
-        exits: list[Reach] = []
+            body = [ast.copy_location(type(node)(others, body), node)]
+        use = Use.ENTER if isinstance(node, ast.With) else Use.ENTER_ASYNC
+        entry = _Entry(self._enter(first.context_expr, use))
+        with self._before(lambda: self._leave(entry)) as exits:
+            raised = self._inside(first, body, exits)
+            _, *others_out = self._ways_out()
+            entry.calm = max(itertools.chain(exits, *others_out))
+        # A manager can also drop an exception, and go on after the statement.
+        self._join([self._recorder.reach, min(entry.dropped, raised)])
+
+    def _enter(self, expression: ast.expr, use: Use) -> list[CallSite]:
+        """Enter a context, and return each site that may have entered it."""
+        start = len(self._recorder.sites)
+        self._expression(expression, use)
+        return [site for site in self._recorder.sites[start:] if site.use is use]
+
+    def _inside(
+        self, item: ast.withitem, body: list[ast.stmt], exits: list[Reach]
+    ) -> Reach:
+        """Walk what one context encloses, and return how surely it raises."""
+        suppresses = self._suppresses(item.context_expr)
         path = self._path(exits, is_settled=not suppresses)
         with path, self._raising() as raised:
-            self._each(filter(None, [first.optional_vars]))
+            self._each(filter(None, [item.optional_vars]))
             self._suite(body)
-        self._join([*exits, *raised] if suppresses else exits)
+        if suppresses:
+            exits.extend(raised)
+        return max(raised, default=Reach.NO)
+
+    def _leave(self, entry: _Entry) -> None:
+        """Leave a context, noting whether it may drop an exception."""
+        for site in entry.sites:
+            # An exception from the body surfaces at the ``yield`` of a
+            # generator, so only a calm way out shows that later code runs.
+            is_generator = isinstance(site.callee, FunctionInfo)
+            is_settled = entry.calm is Reach.YES or not is_generator
+            left = self._recorder.leave(site, is_settled=is_settled)
+            entry.dropped = max(entry.dropped, self._follow(left).suppresses)
 
     @contextlib.contextmanager
     def _raising(self) -> cabc.Iterator[list[Reach]]:
@@ -218,7 +277,7 @@ class FlowWalker(ExpressionWalker):
 
     def _try(self, node: ast.Try | ast.TryStar) -> None:
         """Treat every handler as reachable if anything before it can raise."""
-        with self._before(node.finalbody) as exits:
+        with self._before(lambda: self._suite(node.finalbody)) as exits:
             with self._path(exits):
                 with self._raising() as raised:
                     self._suite(node.body)
@@ -230,10 +289,10 @@ class FlowWalker(ExpressionWalker):
                     self._suite(handler.body)
 
     @contextlib.contextmanager
-    def _before(self, final: list[ast.stmt]) -> cabc.Iterator[list[Reach]]:
-        """Walk code whose ways out all lead through a ``finally`` suite."""
-        # The suite runs if control can leave the code at all. Each way out
-        # takes effect only if the suite then completes.
+    def _before(self, final: cabc.Callable[[], None]) -> cabc.Iterator[list[Reach]]:
+        """Walk code whose ways out all lead through some final code."""
+        # The final code runs if control can leave the block at all. Each way
+        # out takes effect only if the final code then completes.
         outer = self._ways_out()
         self._raises, self._returns, self._continues, *self._breaks = (
             [] for _ in outer
@@ -243,7 +302,7 @@ class FlowWalker(ExpressionWalker):
         inner = self._ways_out()
         self._raises, self._returns, self._continues, *self._breaks = outer
         self._limit(max(itertools.chain(exits, *inner), default=Reach.NO))
-        self._suite(final)
+        final()
         for kept, found in zip(outer, inner, strict=True):
             kept.extend(min(reach, self._recorder.reach) for reach in found)
         self._limit(max(exits))

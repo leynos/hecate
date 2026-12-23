@@ -53,7 +53,13 @@ is direct to check, and a condition that no longer occurs is reported as
 
 Constructing a context manager, coroutine or generator does not run its body.
 The analysis therefore records what the caller does with each result: call,
-await, enter, iterate, schedule or forward.
+await, enter, leave, iterate, schedule or forward.
+
+Entering and leaving are separate uses, each in a synchronous and an
+asynchronous form. One use for all four would have counted `__aenter__` as
+evidence for a plain `with`, and exit code as evidence after a body that never
+ends. The search therefore visits the entry and exit halves of a decorated
+generator separately.
 
 Hecate builds the call index only when a policy declares an obligation. That
 requires a second parse of each file. Reusing the trees from the import pass

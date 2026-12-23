@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import dataclasses as dc
 import typing as typ
 
 from .call_index import ClassInfo, FunctionInfo
 from .call_refs import InstanceRef, Opaque
-from .call_sites import CallSite, Reach, Use
+from .call_sites import EXIT_USES, CallSite, Reach, Use
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -166,3 +167,29 @@ class SiteRecorder:
                 expression=ast.unparse(shown),
             )
         )
+
+    def leave(self, entered: CallSite, *, is_settled: bool) -> CallSite | None:
+        """Add the exit that matches an entry, if control can get there.
+
+        Parameters
+        ----------
+        entered : CallSite
+            The site that entered the context manager.
+        is_settled : bool
+            Whether leaving certainly runs the code of the manager.
+
+        Returns
+        -------
+        CallSite | None
+            The exit, or ``None`` when control never leaves the body.
+        """
+        if self.reach is Reach.NO:
+            return None
+        is_reached = is_settled and self.reach is Reach.YES
+        left = dc.replace(
+            entered,
+            use=EXIT_USES[entered.use],
+            is_certain=entered.is_certain and is_reached,
+        )
+        self.sites.append(left)
+        return left

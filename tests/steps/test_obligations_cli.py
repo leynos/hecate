@@ -59,7 +59,7 @@ def test_evidence_shows_file_and_line_on_request(
         "HEC004: obligation 'Roadmap worker' evidenced in mode 'github' "
         f"({tmp_path / 'architecture.toml'}: tool.hecate.obligations[0]): "
         "app.cli.collect must enter app.workers.roadmap_worker: app.cli.collect "
-        f"enters app.workers.roadmap_worker ({source}:{line + 1}) "
+        f"asynchronously enters app.workers.roadmap_worker ({source}:{line + 1}) "
         f"when github is true (line {line})"
     ), "the evidence line must give the step, its position, and its condition"
 
