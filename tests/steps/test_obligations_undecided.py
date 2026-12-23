@@ -199,6 +199,24 @@ def test_stale_names_fail_even_when_unknown_is_tolerated(
     )
 
 
+@pytest.mark.parametrize(
+    ("statement", "expected"),
+    [("log_worker", (1, "missing")), ("print(log_worker)", (0, "unknown"))],
+)
+def test_warning_does_not_hide_a_discarded_worker(
+    tmp_path: Path,
+    capsys: CaptureFixture[str],
+    statement: str,
+    expected: tuple[int, str],
+) -> None:
+    """Naming a worker without using it does not make its entry possible."""
+    source = "from app.workers import log_worker\n\nasync def collect(settings):\n"
+    write_app(tmp_path, f"{source}    {statement}\n")
+    toml = f'{_LOG_ONLY}\nunknown = "warn"\n'
+    status, (record,) = obligation_records(tmp_path, capsys, toml)
+    assert (status, record["outcome"]) == expected, record
+
+
 def test_context_from_an_excluded_branch_is_not_evidence(
     tmp_path: Path, capsys: CaptureFixture[str]
 ) -> None:
