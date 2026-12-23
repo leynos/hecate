@@ -75,7 +75,16 @@ def test_the_copy_holds_the_tracked_files_as_they_stand(
     }, "the copy must hold the tracked files' current content and nothing else"
 
 
-@pytest.mark.parametrize("name", ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "GIT_COMMON_DIR",
+        "GIT_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_WORK_TREE",
+    ],
+)
 def test_the_copy_ignores_a_callers_repository(
     repository: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
@@ -86,6 +95,27 @@ def test_the_copy_ignores_a_callers_repository(
 
     assert (copy / "package" / "module.py").is_file(), (
         f"{name} must not change which repository is copied"
+    )
+
+
+def test_the_git_environment_drops_only_repository_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Git's own list decides what goes, and everything else stays."""
+    monkeypatch.setenv("GIT_ALTERNATE_OBJECT_DIRECTORIES", "/elsewhere")
+    monkeypatch.setenv("GIT_OBJECT_DIRECTORY", "/elsewhere")
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "Someone")
+
+    environment = git_environment()
+
+    assert "GIT_ALTERNATE_OBJECT_DIRECTORIES" not in environment, (
+        "a caller's extra object stores must not reach the test's repository"
+    )
+    assert "GIT_OBJECT_DIRECTORY" not in environment, (
+        "a caller's object store must not reach the test's repository"
+    )
+    assert environment["GIT_AUTHOR_NAME"] == "Someone", (
+        "a setting that belongs to no repository must stay"
     )
 
 

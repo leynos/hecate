@@ -7,6 +7,7 @@ tracked files, which is also what a tag run's fresh checkout holds.
 
 from __future__ import annotations
 
+import functools
 import os
 import shutil
 import subprocess  # ruff: ignore[S404]  # the tests run the build the workflow runs.
@@ -24,11 +25,22 @@ __all__ = (
     "uv_build",
 )
 
-_GIT_LOCATION = frozenset({"GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"})
+
+@functools.cache
+def _repository_variables() -> frozenset[str]:
+    """Return the variables that Git itself ties to one repository."""
+    listed = subprocess.run(
+        # ruff: ignore[S607]  # Git comes from PATH in CI, as it does here.
+        ["git", "rev-parse", "--local-env-vars"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return frozenset(listed.stdout.split())
 
 
 def git_environment() -> dict[str, str]:
-    """Return this process's environment without Git's repository location.
+    """Return this process's environment without Git's repository settings.
 
     Git exports these variables to its hooks, and they override the working
     directory. A suite run from a hook would otherwise read, or write to, the
@@ -40,9 +52,8 @@ def git_environment() -> dict[str, str]:
         The environment to run Git with.
 
     """
-    return {
-        name: value for name, value in os.environ.items() if name not in _GIT_LOCATION
-    }
+    local = _repository_variables()
+    return {name: value for name, value in os.environ.items() if name not in local}
 
 
 def copy_tracked_project(destination: Path, source: Path = ROOT) -> Path:

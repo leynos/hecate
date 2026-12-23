@@ -1818,9 +1818,10 @@ directories, and pin the workflow's structure:
   `git add` on a new file before expecting a build test to see it.
   `build_environment` makes a relative `UV_CACHE_DIR`, such as the Makefile's,
   absolute against the test process's working directory, which keeps the cache
-  out of the copy, and `git_environment` drops the variables that would point
-  Git at another repository. `built_files` returns the sdist and wheel by name.
-  `test_release_build.py` covers the copy, the refusal, and both environments.
+  out of the copy, and `git_environment` drops the variables that Git lists as
+  belonging to one repository. `built_files` returns the sdist and wheel by
+  name. `test_release_build.py` covers the copy, the refusal, and both
+  environments.
 - `test_release_assets.py` and `test_release_property.py` pin the planning,
   digest, and bundle decisions directly, including generated combinations of
   holdings, an interrupted upload completed by the next run, and a rerun that
