@@ -401,8 +401,11 @@ applies to a `match` pattern that the source does not decide.
   `start`, so calls to one become `unknown`. So may `del`, `setattr()`,
   `delattr()`, their special methods and an item of `__dict__` or `vars()`, if
   the name is a literal. An assignment that a method makes on its own instance
-  affects only that class and its subclasses. Hecate does not see other ways to
-  replace a method, such as a computed name or `__dict__.update()`.
+  affects only that class and its subclasses, as long as Hecate can identify
+  the instance wherever that method is used. In `Service.setup(other)` or
+  `anything.setup()`, the first parameter could be any object. Hecate does not
+  see other ways to replace a method, such as a computed name or
+  `__dict__.update()`.
 - Coroutines when awaited or scheduled, generators when iterated, and context
   managers when entered. Calling one without that step does not run its body.
   The same holds for a generator expression that nothing iterates.

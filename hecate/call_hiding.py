@@ -9,13 +9,12 @@ from __future__ import annotations
 import typing as typ
 
 from .call_index import CallIndex, ClassInfo
-from .call_refs import Scope
+from .call_refs import ExternalRef, InstanceRef, ModuleRef, Scope
 
 if typ.TYPE_CHECKING:
-    import ast
     import collections.abc as cabc
 
-    from .call_refs import Resolve
+    from .call_refs import Ref, Resolve
     from .call_stores import Source, Store
 
 
@@ -88,15 +87,22 @@ class StoreReach:
 
     def _is_foreign(self, source: Source) -> bool:
         """Return whether a method taken here may receive any object."""
-        return any(
-            isinstance(ref, ClassInfo) and not self._is_base(ref, source.receiver)
-            for ref in self._resolve(source.node.value, Scope(source.module))
-        )
+        # An object that nothing identifies could be the class itself.
+        scope = Scope(source.module, self._index.scopes.get(source.value))
+        refs = self._resolve(source.value, scope)
+        return not all(self._binds(ref, source) for ref in refs)
 
-    def _is_base(self, cls: ClassInfo, receiver: ast.ClassDef | None) -> bool:
+    def _binds(self, ref: Ref, source: Source) -> bool:
+        """Return whether taking a method from a value settles its receiver."""
+        if isinstance(ref, ClassInfo):
+            return self._is_base(ref, source)
+        # Nothing outside the scan supplies a method that it defines.
+        return isinstance(ref, InstanceRef | ExternalRef | ModuleRef)
+
+    def _is_base(self, cls: ClassInfo, source: Source) -> bool:
         """Return whether a method's receiver is certainly one of its instances."""
-        return receiver is not None and any(
+        return any(
             cls in self._scanned(item)
             for item in self._index.classes.values()
-            if item.node is receiver
+            if item.node is source.receiver
         )

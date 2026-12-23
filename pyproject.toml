@@ -614,3 +614,6 @@ reason = "The smallest coherent shared implementation would be one membership te
 [[tool.duplication_gate.allow]]
 unit = "hecate/classification.py"
 reason = "The violation branch and _record_warning build one classified-edge diagnostic from the same edge fields but into two different record types and two different destination maps; the fields are the edge and the two group names, so any shared constructor would have to be told which diagnostic and which map to use, which is the mode-parameter helper this plan forbids. nose reports both copies as unnamed fragments, so only a file key can address them."
+[[tool.duplication_gate.allow]]
+members = ["hecate/call_hiding.py", "hecate/path_search.py"]
+reason = "Both files only open with a type-checking import block that names collections.abc and types from two sibling modules; an import list cannot be factored into shared code."

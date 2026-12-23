@@ -175,6 +175,33 @@ def test_explicit_base_calls_can_form_a_cycle(tmp_path: Path) -> None:
     assert call_outcome(tmp_path, source) == "evidenced", source
 
 
+_USES = {
+    "instance": ("Other().patch()", "evidenced"),
+    "local-instance": ("made = Other()\n    made.patch()", "evidenced"),
+    "outside-module": ("sys.patch(Worker)", "evidenced"),
+    "scanned-module": ("from app import main\n    main.patch(Worker)", "evidenced"),
+    "local-alias": ("alias = Other\n    alias.patch(Worker)", "unknown"),
+    "parameter": ("x.patch(Worker)", "unknown"),
+    "item": ("[Other][0].patch(Worker)", "unknown"),
+    "getattr": ("getattr(Other, 'patch')(Worker)", "unknown"),
+    "getattr-instance": ("getattr(Other(), 'patch')()", "evidenced"),
+    "lambda": ("(lambda y: y.patch(Worker))(Other)", "unknown"),
+}
+
+
+@pytest.mark.parametrize(("use", "expected"), _USES.values(), ids=_USES)
+def test_method_is_bound_only_on_a_known_instance(
+    tmp_path: Path, use: str, expected: str
+) -> None:
+    """An object that Hecate cannot identify may be the class itself."""
+    source = (
+        "class Worker:\n    def start(self): target()\n"
+        "class Other:\n    def patch(self): self.start = print\n"
+        f"def patch(worker): ...\ndef run(x):\n    {use}\n    Worker().start()\n"
+    )
+    assert call_outcome(tmp_path, source) == expected, source
+
+
 def test_metaclass_can_patch_its_classes(tmp_path: Path) -> None:
     """A metaclass's first parameter is the class that it creates."""
     source = (

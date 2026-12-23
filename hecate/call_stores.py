@@ -59,8 +59,10 @@ class Source(typ.NamedTuple):
 
     Attributes
     ----------
-    node : ast.Attribute
-        The attribute, with the object that supplies it.
+    name : str
+        The attribute's name.
+    value : ast.expr
+        The object that supplies the attribute.
     module : str
         The module that reads it.
     receiver : ast.ClassDef | None
@@ -70,7 +72,8 @@ class Source(typ.NamedTuple):
         The name of the method that makes such a call.
     """
 
-    node: ast.Attribute
+    name: str
+    value: ast.expr
     module: str
     receiver: ast.ClassDef | None = None
     caller: str = ""
@@ -123,8 +126,15 @@ def method_sources(tree: ast.Module, module: str) -> cabc.Iterator[Source]:
         if isinstance(node, ast.Call) and _is_named(next(iter(node.args), None), first)
     }
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute):
-            yield Source(node, module, *receivers.get(node, ()))
+        match node:
+            case (
+                ast.Attribute(value=value, attr=name, ctx=ast.Load())
+                | ast.Call(
+                    func=ast.Name(id="getattr"),
+                    args=[value, ast.Constant(value=str() as name), *_],
+                )
+            ):
+                yield Source(name, value, module, *receivers.get(node, ()))
 
 
 def _bound_methods(

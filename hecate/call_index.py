@@ -112,6 +112,8 @@ class CallIndex:
         The assignments to each attribute name.
     sources : dict[str, list[Source]]
         The places that read each attribute name.
+    scopes : dict[ast.expr, FunctionInfo]
+        The function that evaluates each expression inside one.
     rebound : set[str]
         Module names whose value depends on control flow or on a call.
     conditional : set[str]
@@ -126,6 +128,7 @@ class CallIndex:
     fields: set[str] = dc.field(default_factory=set)
     stores: dict[str, set[Store]] = dc.field(default_factory=dict)
     sources: dict[str, list[Source]] = dc.field(default_factory=dict)
+    scopes: dict[ast.expr, FunctionInfo] = dc.field(default_factory=dict)
     rebound: set[str] = dc.field(default_factory=set)
     conditional: set[str] = dc.field(default_factory=set)
 
@@ -175,7 +178,7 @@ def _index_module(index: CallIndex, source: DiscoveredModule) -> None:
         index.stores.setdefault(store.name, set()).add(store)
         index.fields.add(store.name)
     for read in method_sources(tree, source.module):
-        index.sources.setdefault(read.node.attr, []).append(read)
+        index.sources.setdefault(read.name, []).append(read)
     for node in ast.walk(tree):
         match node:
             case ast.Global(names=names):
@@ -234,6 +237,8 @@ def _index_function(
     index.by_name.setdefault(node.name, []).append(info)
     if owner is not None:
         owner.methods[node.name] = info
+    expressions = (item for item in own_nodes(node.body) if isinstance(item, ast.expr))
+    index.scopes.update(dict.fromkeys(expressions, info))
     nested = _Container(f"{info.name}.<locals>", container.source, parent=info)
     _index_body(index, node.body, nested)
 
