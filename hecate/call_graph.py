@@ -52,8 +52,8 @@ _CONTEXT_METHODS = {
     Use.ENTER_ASYNC: "__aenter__",
     Use.EXIT_ASYNC: "__aexit__",
 }
-#: The way to enter that a manager with the other protocol supports.
-_OTHER_ENTRY = {Use.ENTER: Use.ENTER_ASYNC, Use.ENTER_ASYNC: Use.ENTER}
+#: The methods whose result Python awaits. It uses what the others return.
+_AWAITED_METHODS = frozenset({"__aenter__", "__aexit__"})
 
 #: The use that runs a body which a plain call only prepares.
 _RUNNING_USES = {
@@ -182,6 +182,8 @@ class CallGraph:
         self, outcome: cabc.Callable[[FunctionInfo], Outcome], site: CallSite
     ) -> Outcome:
         """Return how control can leave a use of a callable."""
+        if site.use in EXIT_USES and not self._enters(site):
+            return Outcome(Reach.NO, Reach.YES)
         bodies = [body for body, effect in self._effects(site) if effect]
         returns = Reach.YES
         raises = Reach.NO if bodies else Reach.YES
@@ -233,22 +235,26 @@ class CallGraph:
         Returns
         -------
         Certainty
-            ``None`` when the callee supports only the other statement, and
-            ``False`` when a branch decides whether it supports this one.
+            ``None`` when the statement certainly raises, and ``False`` when
+            the source does not settle whether it does.
         """
         match site.callee:
             case FunctionInfo() as function:
                 return None if self._runs(function, site.use) is None else True
             case ClassInfo() as cls:
-                own, other = (
-                    self._resolver.hierarchy.method(cls, _CONTEXT_METHODS[use])
-                    for use in (site.use, _OTHER_ENTRY[site.use])
-                )
-                if own is not None:
-                    return own.is_settled
-                return True if other is None else None
+                # Python looks for both methods before it calls either.
+                uses = (site.use, EXIT_USES[site.use])
+                supports = [
+                    self._resolver.hierarchy.supports(cls, _CONTEXT_METHODS[use])
+                    for use in uses
+                ]
+                return None if None in supports else all(supports)
             case _:
                 return True
+
+    def _enters(self, site: CallSite) -> bool:
+        """Return whether a use enters its callee without certainly raising."""
+        return site.use in EXIT_USES and self.can_enter(site) is not None
 
     def bodies(self, site: CallSite) -> cabc.Iterator[tuple[Run, bool]]:
         """Yield the code a site runs, and whether that is settled.
@@ -291,20 +297,25 @@ class CallGraph:
         if not isinstance(callee, ClassInfo):
             return
         hierarchy = self._resolver.hierarchy
-        for name, effect in self._class_effects(callee, site.use).items():
+        for name, effect in self._class_effects(callee, site).items():
             method = hierarchy.method(callee, name)
-            if method is not None:
-                yield method.function, effect and method.is_settled
+            if method is None:
+                continue
+            use = Use.AWAIT if name in _AWAITED_METHODS else Use.CALL
+            runs = self._runs(method.function, use)
+            is_certain = effect and method.is_settled
+            yield method.function, None if runs is None else runs and is_certain
 
-    def _class_effects(self, cls: ClassInfo, use: Use) -> dict[str, Certainty]:
-        """Return the special methods that a use of a class's result runs."""
-        effects: dict[str, Certainty] = {}
+    def _class_effects(self, cls: ClassInfo, site: CallSite) -> dict[str, bool]:
+        """Return the special methods that a use of a class's result calls."""
+        use = site.use
+        effects: dict[str, bool] = {}
         if use not in LATER_USES.values():
             effects["__new__"] = True
             effects["__init__"] = self._resolver.hierarchy.keeps_instance(cls)
         if use is Use.FORWARD:
             effects |= dict.fromkeys(_CONTEXT_METHODS.values(), False)
-        elif use in _CONTEXT_METHODS:
+        elif use in EXIT_USES.values() or self._enters(site):
             effects[_CONTEXT_METHODS[use]] = True
         return effects
 

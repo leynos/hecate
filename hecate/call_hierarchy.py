@@ -15,6 +15,7 @@ import typing as typ
 
 from .call_allocation import makes_instance
 from .call_index import CallIndex, ClassInfo, FunctionInfo
+from .call_order import merged
 from .call_refs import UNBOUND, ExternalRef, Opaque, Ref, Scope
 
 if typ.TYPE_CHECKING:
@@ -27,6 +28,11 @@ _PASSIVE_BASES = frozenset({
     "builtins.object",
     "typing.Generic",
     "typing.Protocol",
+})
+#: Methods that well-known bases outside the scan are certain to define.
+_KNOWN_METHODS = frozenset({
+    ("contextlib.AbstractContextManager", "__enter__"),
+    ("contextlib.AbstractAsyncContextManager", "__aenter__"),
 })
 _CONSTRUCTORS = frozenset({"__init__", "__new__"})
 
@@ -91,6 +97,36 @@ class ClassHierarchy:
                 return Method(found, found.name not in self._index.conditional)
         return None
 
+    def supports(self, cls: ClassInfo, name: str) -> bool | None:
+        """Return whether instances of a class have a method.
+
+        Parameters
+        ----------
+        cls : ClassInfo
+            The class to search.
+        name : str
+            The method's unqualified name.
+
+        Returns
+        -------
+        bool | None
+            ``None`` when the class certainly lacks it, and ``False`` when
+            something that the source does not settle could define it.
+        """
+        found = self.method(cls, name)
+        if found is not None:
+            return found.is_settled
+        order = self._order(cls)
+        if any(
+            isinstance(item, ExternalRef) and (item.name, name) in _KNOWN_METHODS
+            for item in order
+        ):
+            return True
+        is_known = name not in self._index.fields and all(
+            _is_plain(item) for item in order
+        )
+        return None if is_known else False
+
     def keeps_instance(self, cls: ClassInfo) -> bool:
         """Return whether calling a class visibly makes an instance of it.
 
@@ -139,7 +175,7 @@ class ClassHierarchy:
                 list(self._order(base)) if isinstance(base, ClassInfo) else [base]
                 for base in bases
             ]
-            self._orders[cls] = (cls, *_merged([*orders, bases]))
+            self._orders[cls] = (cls, *merged([*orders, bases]))
         return self._orders[cls]
 
     def _base(self, cls: ClassInfo, base: ast.expr) -> cabc.Iterator[Ref]:
@@ -153,21 +189,9 @@ class ClassHierarchy:
             yield found
 
 
-def _merged(orders: list[list[Ref]]) -> cabc.Iterator[Ref]:
-    """Merge the orders of several bases, as Python's C3 algorithm does."""
-    remaining = [order for order in orders if order]
-    while remaining:
-        behind = {item for order in remaining for item in order[1:]}
-        heads = [order[0] for order in remaining if order[0] not in behind]
-        if not heads:
-            # Python refuses to create a class whose bases contradict each other.
-            yield Opaque()
-            return
-        yield heads[0]
-        remaining = _without(heads[0], remaining)
-
-
-def _without(head: Ref, orders: list[list[Ref]]) -> list[list[Ref]]:
-    """Return the orders that still hold something once ``head`` is placed."""
-    shorter = [[item for item in order if item != head] for order in orders]
-    return [order for order in shorter if order]
+def _is_plain(item: Ref) -> bool:
+    """Return whether a class has only the methods that its body shows."""
+    # A class decorator, or a metaclass, can add others.
+    return isinstance(item, ClassInfo) and not (
+        item.node.decorator_list or item.node.keywords
+    )

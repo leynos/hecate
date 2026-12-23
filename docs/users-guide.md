@@ -389,6 +389,9 @@ applies to a `match` pattern that the source does not decide.
   inherited methods in Python's method resolution order. A base outside the
   scan could define any method, so the bases after it settle nothing. Overrides
   in subclasses are not considered.
+- `with` and `async with` on a class that defines both methods of the protocol.
+  A class that certainly lacks one is never entered, and one that an outside
+  base or a class attribute may complete is `unknown`.
 - `__new__` and then `__init__` when a class is called. `__init__` counts only
   if `__new__` visibly returns a new instance.
 - Coroutines when awaited or scheduled, generators when iterated, and context

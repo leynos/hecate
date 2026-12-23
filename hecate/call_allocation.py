@@ -38,9 +38,11 @@ def makes_instance(allocator: FunctionInfo, resolve: _Resolve) -> bool:
     bool
         ``False`` when any ``return`` may give something else.
     """
-    # Falling off the end returns ``None``, and a decorator or a ``yield`` can
-    # make the call return anything.
+    # Falling off the end returns ``None``, an ``async def`` a coroutine, and a
+    # decorator or a ``yield`` can make the call return anything.
     body = allocator.node.body
+    if not isinstance(allocator.node, ast.FunctionDef):
+        return False
     if allocator.node.decorator_list or not isinstance(body[-1], ast.Return):
         return False
     if any(isinstance(node, ast.Yield | ast.YieldFrom) for node in own_nodes(body)):

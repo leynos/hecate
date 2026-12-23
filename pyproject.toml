@@ -517,8 +517,16 @@ reason = "hecate.call_flow.FlowWalker._leave calls this method through its recor
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"
-full_name = ["hecate.call_hierarchy.ClassHierarchy.keeps_instance"]
-reason = "hecate.call_graph.CallGraph._class_effects calls this method through the resolver's hierarchy attribute for each use that constructs a class."
+full_name = [
+    "hecate.call_hierarchy.ClassHierarchy.keeps_instance",
+    "hecate.call_hierarchy.ClassHierarchy.supports",
+]
+reason = "hecate.call_graph.CallGraph calls these methods through the resolver's hierarchy attribute for each use that constructs or enters a class."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "function"
+full_name = ["hecate.call_hierarchy._is_plain"]
+reason = "hecate.call_hierarchy.ClassHierarchy.supports calls this function for each class in the resolution order."
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"
