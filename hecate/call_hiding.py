@@ -87,6 +87,8 @@ class StoreReach:
 
     def _is_foreign(self, source: Source) -> bool:
         """Return whether a method taken here may receive any object."""
+        if source.is_shadowed:
+            return True
         # An object that nothing identifies could be the class itself.
         scope = Scope(source.module, self._index.scopes.get(source.value))
         refs = self._resolve(source.value, scope)

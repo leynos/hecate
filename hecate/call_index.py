@@ -237,8 +237,13 @@ def _index_function(
     index.by_name.setdefault(node.name, []).append(info)
     if owner is not None:
         owner.methods[node.name] = info
-    expressions = (item for item in own_nodes(node.body) if isinstance(item, ast.expr))
-    index.scopes.update(dict.fromkeys(expressions, info))
+    # A nested function takes over its own body afterwards, which leaves its
+    # defaults and decorators here, where Python evaluates them.
+    for statement in node.body:
+        expressions = (
+            item for item in ast.walk(statement) if isinstance(item, ast.expr)
+        )
+        index.scopes.update(dict.fromkeys(expressions, info))
     nested = _Container(f"{info.name}.<locals>", container.source, parent=info)
     _index_body(index, node.body, nested)
 

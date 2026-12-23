@@ -145,6 +145,41 @@ def _branching(body: list[ast.stmt]) -> cabc.Iterator[ast.stmt]:
             yield from _branching(statement.body)
 
 
+def shadowed_names(tree: ast.Module) -> cabc.Iterator[ast.Name]:
+    """Yield names that a lambda, comprehension or class body could rebind.
+
+    Parameters
+    ----------
+    tree : ast.Module
+        The module's syntax tree.
+
+    Yields
+    ------
+    ast.Name
+        A use, inside such a scope, of a name that the scope binds.
+    """
+    for scope in ast.walk(tree):
+        bound = _inner_names(scope)
+        for node in ast.walk(scope) if bound else ():
+            if isinstance(node, ast.Name) and node.id in bound:
+                yield node
+
+
+def _inner_names(scope: ast.AST) -> set[str]:
+    """Return the names bound by a scope that is neither module nor function."""
+    if isinstance(scope, ast.Lambda):
+        return {parameter.arg for parameter in parameters(scope.args)}
+    if isinstance(scope, ast.ClassDef):
+        return {name for name, _ in statement_names(scope.body)}
+    targets = [
+        node
+        for child in ast.iter_child_nodes(scope)
+        if isinstance(child, ast.comprehension)
+        for node in ast.walk(child.target)
+    ]
+    return {node.id for node in targets if isinstance(node, ast.Name)}
+
+
 def imported_names(node: ast.Import | ast.ImportFrom) -> list[str]:
     """Return every name that an import statement binds.
 

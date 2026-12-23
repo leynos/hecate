@@ -12,7 +12,7 @@ from __future__ import annotations
 import ast
 import typing as typ
 
-from .scope_names import own_nodes, parameters, statement_names
+from .scope_names import own_nodes, parameters, shadowed_names, statement_names
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -70,6 +70,9 @@ class Source(typ.NamedTuple):
         method receives.
     caller : str
         The name of the method that makes such a call.
+    is_shadowed : bool
+        Whether a lambda, a comprehension or a class body may give the object's
+        name another meaning than the enclosing function does.
     """
 
     name: str
@@ -77,6 +80,7 @@ class Source(typ.NamedTuple):
     module: str
     receiver: ast.ClassDef | None = None
     caller: str = ""
+    is_shadowed: bool = False
 
 
 def attribute_stores(tree: ast.Module) -> cabc.Iterator[Store]:
@@ -125,6 +129,7 @@ def method_sources(tree: ast.Module, module: str) -> cabc.Iterator[Source]:
         for node in own_nodes(method.body)
         if isinstance(node, ast.Call) and _is_named(next(iter(node.args), None), first)
     }
+    shadowed = set(shadowed_names(tree))
     for node in ast.walk(tree):
         match node:
             case (
@@ -134,7 +139,9 @@ def method_sources(tree: ast.Module, module: str) -> cabc.Iterator[Source]:
                     args=[value, ast.Constant(value=str() as name), *_],
                 )
             ):
-                yield Source(name, value, module, *receivers.get(node, ()))
+                receiver, caller = receivers.get(node, (None, ""))
+                is_shadowed = not shadowed.isdisjoint(ast.walk(value))
+                yield Source(name, value, module, receiver, caller, is_shadowed)
 
 
 def _bound_methods(

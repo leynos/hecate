@@ -202,6 +202,73 @@ def test_method_is_bound_only_on_a_known_instance(
     assert call_outcome(tmp_path, source) == expected, source
 
 
+_INNER_SCOPES = {
+    "default": "alias = Other\ndef unused(y=alias.patch(Worker)): ...",
+    "keyword-default": "alias = Other\ndef unused(*, y=alias.patch(Worker)): ...",
+    "decorator": "alias = Other\n@alias.patch(Worker)\ndef unused(): ...",
+    "class-decorator": "alias = Other\n@alias.patch(Worker)\nclass Unused: ...",
+    "nested-closure": "alias = Other\ndef used(): alias.patch(Worker)\nused()",
+    "lambda": "(lambda alias: alias.patch(Worker))(Other)",
+    "lambda-attribute": "(lambda alias: alias.inner.patch(Worker))(x)",
+    "lambda-default": "alias = Other\nlambda y=alias.patch(Worker): y",
+    "comprehension": "[alias.patch(Worker) for alias in [Other]]",
+    "class-body": "class Unused:\n    alias = Other\n    alias.patch(Worker)",
+    "class-body-default": (
+        "class Unused:\n    alias = Other\n    def f(self, y=alias.patch(Worker)): ..."
+    ),
+}
+
+
+@pytest.mark.parametrize("use", _INNER_SCOPES.values(), ids=_INNER_SCOPES)
+def test_inner_scope_can_shadow_an_outside_name(tmp_path: Path, use: str) -> None:
+    """A name keeps the meaning that it has where Python evaluates it."""
+    source = (
+        "import sys as alias\n"
+        "class Worker:\n    def start(self): target()\n"
+        "class Other:\n    def patch(self): self.start = print\n"
+        f"def run(x):\n{textwrap.indent(use, '    ')}\n    Worker().start()\n"
+    )
+    assert call_outcome(tmp_path, source) == "unknown", source
+
+
+@pytest.mark.parametrize(
+    "use",
+    ["[alias.patch(Worker) for alias in [Other]]", _INNER_SCOPES["class-body"]],
+    ids=["comprehension", "class-body"],
+)
+def test_module_code_can_shadow_an_import(tmp_path: Path, use: str) -> None:
+    """An inner scope at module level can rebind an imported name too."""
+    source = (
+        "import sys as alias\n"
+        "class Worker:\n    def start(self): target()\n"
+        "class Other:\n    def patch(self): self.start = print\n"
+        f"{use}\ndef run(x):\n    Worker().start()\n"
+    )
+    assert call_outcome(tmp_path, source) == "unknown", source
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        "def unused(y=alias.patch(Worker)): ...",
+        "@alias.patch(Worker)\ndef unused(): ...",
+        "lambda y: alias.patch(Worker)",
+        "[alias.patch(Worker) for y in [Other]]",
+        "class Unused:\n    y = Other\n    alias.patch(Worker)",
+    ],
+    ids=["default", "decorator", "lambda", "comprehension", "class-body"],
+)
+def test_inner_scope_leaves_other_names_alone(tmp_path: Path, use: str) -> None:
+    """A name that the inner scope does not bind still comes from outside."""
+    source = (
+        "import sys as alias\n"
+        "class Worker:\n    def start(self): target()\n"
+        "class Other:\n    def patch(self): self.start = print\n"
+        f"def run(x):\n{textwrap.indent(use, '    ')}\n    Worker().start()\n"
+    )
+    assert call_outcome(tmp_path, source) == "evidenced", source
+
+
 def test_metaclass_can_patch_its_classes(tmp_path: Path) -> None:
     """A metaclass's first parameter is the class that it creates."""
     source = (
