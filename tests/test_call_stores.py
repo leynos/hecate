@@ -26,6 +26,14 @@ _PATCHES = {
         "def patch(worker, other):\n    worker = other\n    {}",
         "Other().patch(Child)",
     ),
+    "imported-parameter": (
+        "def patch(worker):\n    from app.main import Child as worker\n    {}",
+        "Other().patch()",
+    ),
+    "imported-later": (
+        "def patch(worker): {}\nfrom app.main import patch",
+        "Other().patch(Child)",
+    ),
     "called-through-class": ("def patch(worker): {}", "Other.patch(Child)"),
     "called-through-alias": ("def patch(worker): {}", "Alias.patch(Child)"),
     "passed-through-class": ("def patch(worker): {}", "x(Other.patch, Child)"),
@@ -213,6 +221,14 @@ _INNER_SCOPES = {
     "lambda-default": "alias = Other\nlambda y=alias.patch(Worker): y",
     "comprehension": "[alias.patch(Worker) for alias in [Other]]",
     "class-body": "class Unused:\n    alias = Other\n    alias.patch(Worker)",
+    "class-body-import": (
+        "class Unused:\n    from app.main import Other as alias\n"
+        "    alias.patch(Worker)"
+    ),
+    "class-body-module": (
+        "class Unused:\n    import app.main as alias\n    alias.Other.patch(Worker)"
+    ),
+    "function-import": "from app.main import Other as alias\nalias.patch(Worker)",
     "class-body-default": (
         "class Unused:\n    alias = Other\n    def f(self, y=alias.patch(Worker)): ..."
     ),
@@ -255,8 +271,16 @@ def test_module_code_can_shadow_an_import(tmp_path: Path, use: str) -> None:
         "lambda y: alias.patch(Worker)",
         "[alias.patch(Worker) for y in [Other]]",
         "class Unused:\n    y = Other\n    alias.patch(Worker)",
+        "class Unused:\n    from app.main import Other\n    alias.patch(Worker)",
     ],
-    ids=["default", "decorator", "lambda", "comprehension", "class-body"],
+    ids=[
+        "default",
+        "decorator",
+        "lambda",
+        "comprehension",
+        "class-body",
+        "class-body-import",
+    ],
 )
 def test_inner_scope_leaves_other_names_alone(tmp_path: Path, use: str) -> None:
     """A name that the inner scope does not bind still comes from outside."""

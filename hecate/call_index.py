@@ -12,7 +12,7 @@ import dataclasses as dc
 import typing as typ
 
 from .call_stores import Source, Store, attribute_stores, method_sources
-from .scope_names import branch_names, own_nodes, statement_names
+from .scope_names import branch_names, own_nodes, scope_bindings, statement_names
 from .source import parse_source
 
 if typ.TYPE_CHECKING:
@@ -67,7 +67,7 @@ class ClassInfo:
     methods : dict[str, FunctionInfo]
         The methods by unqualified name.
     assigned : frozenset[str]
-        The names that the body binds by other means than a definition.
+        The names that the body binds by other means than a function.
     """
 
     name: str
@@ -250,9 +250,7 @@ def _index_function(
 
 def _index_class(index: CallIndex, node: ast.ClassDef, container: _Container) -> None:
     """Index one class and its methods."""
-    assigned = frozenset(
-        name for name, _ in statement_names(node.body, definitions=False)
-    )
+    assigned = frozenset(name for name, _ in scope_bindings(node.body, functions=False))
     info = ClassInfo(
         name=f"{container.prefix}.{node.name}",
         module=container.source.module,

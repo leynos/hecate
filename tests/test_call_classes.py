@@ -126,6 +126,33 @@ def test_constructor_of_an_unsettled_base_is_not_ignored(
     assert call_outcome(tmp_path, source) == expected, source
 
 
+_HIDING = {
+    "import": "import os.path as start",
+    "from-import": "from os import getcwd as start",
+    "class": "class start: ...",
+    "loop": "for start in [print]: ...",
+    "walrus": "other = (start := print)",
+    "deleted": "start = 1\n    del start",
+}
+
+
+@pytest.mark.parametrize("statement", _HIDING.values(), ids=_HIDING)
+@pytest.mark.parametrize(
+    "source",
+    [
+        "class Root:\n    def start(self): target()\nclass Child(Root):\n    {}\n",
+        "class Child:\n    def start(self): target()\n    {}\n",
+    ],
+    ids=["inherited", "own"],
+)
+def test_any_binding_in_a_class_body_can_hide_a_method(
+    tmp_path: Path, source: str, statement: str
+) -> None:
+    """A class attribute hides a method however the body binds it."""
+    source = f"{source.format(statement)}def run(x):\n    Child().start()\n"
+    assert call_outcome(tmp_path, source) == "unknown", source
+
+
 _CONSTRUCTORS = {
     "allocator-calls": ("def __new__(cls): target()", "evidenced"),
     "initializer-calls": ("def __init__(self): target()", "evidenced"),
@@ -163,6 +190,20 @@ _CONSTRUCTORS = {
         (
             "def __new__(cls):\n    made = object.__new__(cls)\n    made = 0\n"
             "    return made\ndef __init__(self): target()"
+        ),
+        "unknown",
+    ),
+    "allocator-imports-its-class": (
+        (
+            "def __new__(cls):\n    from fractions import Fraction as cls\n"
+            "    return object.__new__(cls)\ndef __init__(self): target()"
+        ),
+        "unknown",
+    ),
+    "allocator-imports-the-instance": (
+        (
+            "def __new__(cls):\n    made = object.__new__(cls)\n"
+            "    import sys as made\n    return made\ndef __init__(self): target()"
         ),
         "unknown",
     ),

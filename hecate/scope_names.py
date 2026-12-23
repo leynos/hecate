@@ -16,7 +16,8 @@ from .bound_names import bound_name
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-_DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+_DEFINITIONS = (*_FUNCTIONS, ast.ClassDef)
 _NESTED_SCOPES = (*_DEFINITIONS, ast.Lambda)
 _BRANCHING = (
     ast.If,
@@ -68,7 +69,7 @@ def parameters(arguments: ast.arguments) -> list[ast.arg]:
 
 
 def statement_names(
-    body: list[ast.stmt], *, definitions: bool = True
+    body: list[ast.stmt], *, functions: bool = True
 ) -> cabc.Iterator[tuple[str, ast.expr | None]]:
     """Yield each name a scope binds, with the value of a plain assignment.
 
@@ -78,8 +79,8 @@ def statement_names(
     ----------
     body : list[ast.stmt]
         The statements of a module or a class.
-    definitions : bool
-        Whether to include the names of functions and classes.
+    functions : bool
+        Whether to include the names of functions.
 
     Yields
     ------
@@ -88,12 +89,35 @@ def statement_names(
     """
     nodes = [*own_nodes(body)]
     skipped = {id(inner) for node in nodes for inner in _inert_targets(node)}
-    if not definitions:
-        skipped |= {id(node) for node in nodes if isinstance(node, _DEFINITIONS)}
+    if not functions:
+        skipped |= {id(node) for node in nodes if isinstance(node, _FUNCTIONS)}
     for node in nodes:
         name, value = _bound_by(node)
         if name is not None and id(node) not in skipped:
             yield name, value
+
+
+def scope_bindings(
+    body: list[ast.stmt], *, functions: bool = True
+) -> cabc.Iterator[tuple[str, ast.expr | None]]:
+    """Yield what :func:`statement_names` does, and each imported name.
+
+    Parameters
+    ----------
+    body : list[ast.stmt]
+        The statements of a function or a class.
+    functions : bool
+        Whether to include the names of functions.
+
+    Yields
+    ------
+    tuple[str, ast.expr | None]
+        The name, and the value when one plain assignment gives it.
+    """
+    yield from statement_names(body, functions=functions)
+    for node in own_nodes(body):
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            yield from ((name, None) for name in imported_names(node))
 
 
 def _bound_by(node: ast.AST) -> tuple[str | None, ast.expr | None]:
@@ -129,11 +153,7 @@ def branch_names(body: list[ast.stmt]) -> cabc.Iterator[str]:
     str
         A name that a branch, a loop or a ``try`` statement binds.
     """
-    branches = [*_branching(body)]
-    yield from (name for name, _ in statement_names(branches))
-    for node in own_nodes(branches):
-        if isinstance(node, ast.Import | ast.ImportFrom):
-            yield from imported_names(node)
+    yield from (name for name, _ in scope_bindings([*_branching(body)]))
 
 
 def _branching(body: list[ast.stmt]) -> cabc.Iterator[ast.stmt]:
@@ -170,7 +190,7 @@ def _inner_names(scope: ast.AST) -> set[str]:
     if isinstance(scope, ast.Lambda):
         return {parameter.arg for parameter in parameters(scope.args)}
     if isinstance(scope, ast.ClassDef):
-        return {name for name, _ in statement_names(scope.body)}
+        return {name for name, _ in scope_bindings(scope.body)}
     targets = [
         node
         for child in ast.iter_child_nodes(scope)

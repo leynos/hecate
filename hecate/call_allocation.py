@@ -11,7 +11,7 @@ import collections
 import typing as typ
 
 from .call_refs import ExternalRef, Ref, Scope
-from .scope_names import own_nodes, parameters, statement_names
+from .scope_names import own_nodes, parameters, scope_bindings
 
 if typ.TYPE_CHECKING:
     from .call_index import FunctionInfo
@@ -56,7 +56,7 @@ def makes_instance(allocator: FunctionInfo, resolve: Resolve) -> bool:
 
 def _names_of_new_instances(allocator: FunctionInfo, resolve: Resolve) -> set[str]:
     """Return the local names that hold a new instance and nothing else."""
-    bindings = list(statement_names(allocator.node.body))
+    bindings = list(scope_bindings(allocator.node.body))
     count = collections.Counter(name for name, _ in bindings)
     return {
         name
@@ -85,7 +85,7 @@ def _is_new(value: ast.expr | None, allocator: FunctionInfo, resolve: Resolve) -
 def _class_name(allocator: FunctionInfo) -> str | None:
     """Return the parameter that holds the class, if nothing rebinds it."""
     first = next(iter(parameters(allocator.node.args)), None)
-    bound = {name for name, _ in statement_names(allocator.node.body)}
+    bound = {name for name, _ in scope_bindings(allocator.node.body)}
     return None if first is None or first.arg in bound else first.arg
 
 

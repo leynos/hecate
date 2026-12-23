@@ -12,7 +12,7 @@ from __future__ import annotations
 import ast
 import typing as typ
 
-from .scope_names import own_nodes, parameters, shadowed_names, statement_names
+from .scope_names import own_nodes, parameters, scope_bindings, shadowed_names
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -163,10 +163,10 @@ def _bound_methods(
 
 def _bound_parameter(cls: ast.ClassDef, method: FunctionNode) -> str | None:
     """Return the parameter that holds the instance throughout a method."""
-    assigned = {name for name, _ in statement_names(cls.body, definitions=False)}
+    assigned = {name for name, _ in scope_bindings(cls.body, functions=False)}
     if method.name in assigned or not _decorators(method) <= _BINDING_DECORATORS:
         return None
-    rebound = {name for name, _ in statement_names(method.body)}
+    rebound = {name for name, _ in scope_bindings(method.body)}
     first = next((item.arg for item in parameters(method.args)), None)
     return None if first in rebound else first
 
