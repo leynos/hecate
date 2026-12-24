@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import ast
 import typing as typ
 
 import pytest
 from call_fixtures import call_outcome
+
+from hecate.call_refs import Made, Scope
+from hecate.call_syntax import whole_call
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -30,6 +34,50 @@ _PARTIALS = {
     "name-overridden": (
         "await partial(asyncio.wait_for, fut=worker())(fut=other())",
         "unknown",
+    ),
+    "overridden-by-literal": (
+        "await partial(asyncio.wait_for, fut=worker())(**{'fut': other()})",
+        "unknown",
+    ),
+    "supplied-by-literal": (
+        "await partial(asyncio.wait_for, fut=other())(**{'fut': worker()})",
+        "evidenced",
+    ),
+    "bound-by-literal": (
+        "await partial(asyncio.wait_for, **{'fut': worker()})(timeout=1)",
+        "evidenced",
+    ),
+    "bound-literal-overridden": (
+        "await partial(asyncio.wait_for, **{'fut': worker()})(fut=other())",
+        "unknown",
+    ),
+    "literal-for-another-name": (
+        "await partial(asyncio.wait_for, fut=worker())(**{'timeout': 1})",
+        "evidenced",
+    ),
+    "mapping-may-override": (
+        "await partial(asyncio.wait_for, fut=worker())(**x)",
+        "unknown",
+    ),
+    "computed-key-may-override": (
+        "await partial(asyncio.wait_for, fut=worker())(**{x: other()})",
+        "unknown",
+    ),
+    "nested-mapping-may-override": (
+        "await partial(asyncio.wait_for, fut=worker())(**{'timeout': 1, **x})",
+        "unknown",
+    ),
+    "repeated-key": (
+        "await asyncio.wait_for(**{'fut': worker(), 'fut': other()})",
+        "unknown",
+    ),
+    "outer-mapping-may-override": (
+        "await partial(partial(asyncio.wait_for, fut=worker()), **x)()",
+        "unknown",
+    ),
+    "mapping-leaves-positions": (
+        "await partial(asyncio.wait_for, worker())(**x)",
+        "evidenced",
     ),
     "variadic-later": ("await partial(asyncio.gather, other())(worker())", "evidenced"),
     "variadic-bound": ("await partial(asyncio.gather, worker())(other())", "evidenced"),
@@ -70,6 +118,17 @@ def test_partial_stands_for_the_whole_call(
         f"async def run(x):\n    {body}\n"
     )
     assert call_outcome(tmp_path, source) == expected, source
+
+
+def test_whole_call_keeps_every_mapping() -> None:
+    """A later mapping does not replace one that the partial binds."""
+    partial = ast.parse("partial(call, a=1, **first)", mode="eval").body
+    node = ast.parse("held(**{'a': 2}, **second)", mode="eval").body
+    assert isinstance(partial, ast.Call), "the source is a call"
+    assert isinstance(node, ast.Call), "the source is a call"
+    whole, bound = whole_call(node, Made("call", partial, Scope("app")))
+    assert ast.unparse(whole) == "held(**first, a=2, **second)", "order and values"
+    assert len(bound) == 1, "only the first mapping is still bound"
 
 
 @pytest.mark.parametrize("bound", ["", ", 1"])
