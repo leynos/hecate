@@ -60,13 +60,16 @@ class _Supply:
     def _is_free(self, ref: Ref) -> bool:
         """Return whether one reference leads to nothing scanned."""
         match ref:
-            case ExternalRef():
+            case ExternalRef(made=None):
                 return ref != DISPLAY
             case Opaque(attribute=str(), made=Made()):
                 # Frameworks take callbacks when they are made, as in
                 # ``App(lifespan=start)``. Their methods do not return these.
                 return True
-            case Opaque(made=Made(call=call, scope=scope)):
+            case (
+                ExternalRef(made=Made(call=call, scope=scope))
+                | Opaque(made=Made(call=call, scope=scope))
+            ):
                 return self._received_nothing(call, scope)
             case _:
                 return False

@@ -331,6 +331,38 @@ def test_operator_decides_which_operand_is_the_result(
 
 
 @pytest.mark.parametrize(
+    ("callee", "expected"),
+    [
+        ("functools.partial(asyncio.wait_for, timeout=1)", "evidenced"),
+        ("functools.partial(asyncio.wait_for, other())", "unknown"),
+        (
+            (
+                "functools.partial("
+                "functools.partial(asyncio.wait_for, other()), timeout=1)"
+            ),
+            "unknown",
+        ),
+    ],
+)
+def test_bound_argument_takes_the_first_place(
+    tmp_path: Path, callee: str, expected: str
+) -> None:
+    """``partial`` leaves later arguments in later positions."""
+    source = f"{_COROUTINES}async def run(x):\n    await {callee}(worker())\n"
+    assert call_outcome(tmp_path, source) == expected, source
+
+
+@pytest.mark.parametrize("bound", ["", ", 1"])
+def test_partial_exit_still_ends_the_program(tmp_path: Path, bound: str) -> None:
+    """A bound argument does not change that ``sys.exit`` never returns."""
+    source = (
+        f"def run(x):\n    leave = functools.partial(sys.exit{bound})\n"
+        "    leave()\n    target()\n"
+    )
+    assert call_outcome(tmp_path, source) == "missing", source
+
+
+@pytest.mark.parametrize(
     "source",
     [
         (

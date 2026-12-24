@@ -37,9 +37,12 @@ class ExternalRef:
     ----------
     name : str
         The dotted name, or the type of the literal.
+    made : Made | None
+        The ``functools.partial`` call that bound some of its arguments.
     """
 
     name: str
+    made: Made | None = None
 
 
 #: What a name holds if the branch that binds it did not run. Using it raises
@@ -76,11 +79,14 @@ class Made:
         The call.
     scope : Scope
         The scope that evaluates it.
+    has_first : bool
+        Whether ``functools.partial`` already gave the first argument.
     """
 
     maker: str
     call: ast.Call
     scope: Scope
+    has_first: bool = False
 
 
 @dc.dataclass(frozen=True, slots=True)

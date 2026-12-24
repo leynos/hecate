@@ -63,9 +63,11 @@ def decorator_names(
     for decorator in node.decorator_list:
         target = decorator.func if isinstance(decorator, ast.Call) else decorator
         match resolve(target, scope):
-            case (ExternalRef(name=name),):
+            case (ExternalRef(name=name, made=None),):
                 yield name
-            case (Opaque(made=Made(maker=maker)),):
+            case (
+                ExternalRef(made=Made(maker=maker)) | Opaque(made=Made(maker=maker)),
+            ):
                 # A method of what this made, as ``app.command`` is.
                 yield f"{maker}()"
             case _:

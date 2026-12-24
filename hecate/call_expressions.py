@@ -154,18 +154,16 @@ class ExpressionWalker:
         """Record a call after the arguments it evaluates."""
         refs = self._resolver.resolve(node.func, self._scope)
         names = {ref.name for ref in refs if isinstance(ref, ExternalRef)}
+        is_settled = len(refs) == 1 and self._names.covers(node.func)
         self._receiver(node.func)
-        is_settled = self._names.covers(node.func)
-        if len(refs) != 1 or not is_settled:
-            # Something else may take the arguments, and only pass them on.
-            names.add("")
-        for argument, argument_use in argument_uses(node, names, use):
+        known = names if is_settled and not _has_first(refs) else names | {""}
+        for argument, argument_use in argument_uses(node, known, use):
             begun = self._enter(argument, argument_use)
             if argument_use is Use.ITERATE:
                 self._finish(begun)
         self._use(refs, use, node, is_settled=is_settled)
         if names & EXITS:
-            self._limit(Reach.DOUBTFUL if names - EXITS else Reach.NO)
+            self._limit(Reach.NO if is_settled else Reach.DOUBTFUL)
 
     def _use(
         self, refs: tuple[Ref, ...], use: Use, node: ast.expr, *, is_settled: bool
@@ -349,3 +347,10 @@ _EXPRESSIONS: dict[typ.Any, cabc.Callable[[ExpressionWalker, typ.Any, Use], None
     ast.Lambda: ExpressionWalker._lambda,
     (ast.Name, ast.Attribute): ExpressionWalker._reference,
 }
+
+
+def _has_first(refs: tuple[Ref, ...]) -> bool:
+    """Return whether ``functools.partial`` gave a callee its first argument."""
+    # The first argument in the call itself is then a later one.
+    made = [ref.made for ref in refs if isinstance(ref, ExternalRef)]
+    return any(item is not None and item.has_first for item in made)

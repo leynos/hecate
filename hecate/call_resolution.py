@@ -164,7 +164,8 @@ class Resolver:
             case ast.Call(func=func, args=arguments):
                 refs = self.resolve(func, scope)
                 if arguments and refs == PARTIAL:
-                    return self.resolve(arguments[0], scope)
+                    inner = self.resolve(arguments[0], scope)
+                    return tuple(_bound(ref, expression, scope) for ref in inner)
                 return tuple(self._result(ref, expression, scope) for ref in refs)
             case _:
                 return (Opaque(),)
@@ -312,3 +313,18 @@ class Resolver:
                 return function, value
             function = function.parent
         return None
+
+
+def _bound(ref: Ref, partial: ast.Call, scope: Scope) -> Ref:
+    """Return a callable with the arguments that ``functools.partial`` binds."""
+    if len(partial.args) + len(partial.keywords) == 1:
+        return ref
+    match ref:
+        case ExternalRef(name=name, made=made):
+            has_first = len(partial.args) > 1 or (made is not None and made.has_first)
+            return ExternalRef(name, Made(name, partial, scope, has_first))
+        case Opaque(attribute=attribute):
+            # What its maker received no longer tells what it could return.
+            return Opaque(attribute)
+        case _:
+            return ref

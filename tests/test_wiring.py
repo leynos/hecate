@@ -148,6 +148,7 @@ HOOKS = [idle]
 app = App(lifespan=idle)
 stored = choose(idle)
 nested = choose(stored)
+bound = functools.partial(functools.lru_cache, idle)
 loop = choose(loop)
 plain = choose(NAME)
 """
@@ -169,6 +170,14 @@ plain = choose(NAME)
         ("nested", "unknown"),
         ("app.command(converter=idle)", "unknown"),
         ("functools.partial(silence)", "unknown"),
+        ("functools.partial(choose, idle)", "unknown"),
+        ("functools.partial(choose, key=idle)", "unknown"),
+        ("functools.partial(functools.partial(choose, idle), 1)", "unknown"),
+        ("functools.partial(choose, idle)()", "unknown"),
+        ("functools.partial(app.command, idle)", "unknown"),
+        ("bound", "unknown"),
+        ("functools.partial(choose)", "evidenced"),
+        ("functools.partial(choose, NAME, key=1)", "evidenced"),
         ("choose()", "evidenced"),
         ("choose('x', 1, [SIZE, NAME], key=wrap(-1))", "evidenced"),
         ("plain", "evidenced"),
