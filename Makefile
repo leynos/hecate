@@ -50,7 +50,7 @@ PYLINT = $(UV_ENV) $(UV_GATE) tool --managed-python --python $(PYLINT_PYTHON) --
 # The duplication gate is the installed df12-duplication command. It downloads
 # the nose release named by [tool.nose] version and verifies it against the
 # digest table shipped in the package, so no nose pin lives here.
-DF12_PYTHON_LINTS_SHA = 56ad71721c3f1f2164ec84b69150582488f1a927
+DF12_PYTHON_LINTS_SHA = 53468d808fb322146f084bc282a83d934c62ebc5
 DUPLICATION = $(UV_ENV) $(UV_GATE) tool --from 'df12-python-lints[duplication] @ git+https://github.com/leynos/df12-python-lints.git@$(DF12_PYTHON_LINTS_SHA)' -- df12-duplication
 # The dead-code gate is the installed df12-skylos command; its `skylos` extra
 # carries the one Skylos pin. Skylos parses source with its own runtime AST, so
