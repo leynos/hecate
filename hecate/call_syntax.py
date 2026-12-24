@@ -19,6 +19,8 @@ from .known_callables import (
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
+    from .call_refs import Made, Scope
+
 
 def argument_uses(
     node: ast.Call, names: set[str], use: Use
@@ -51,6 +53,38 @@ def argument_uses(
         yield argument, first if is_run else Use.FORWARD
     for keyword in node.keywords:
         yield keyword.value, first if keyword.arg in FIRST_KEYWORDS else Use.FORWARD
+
+
+def whole_call(
+    node: ast.Call, partial: Made | None
+) -> tuple[ast.Call, dict[ast.expr, Scope]]:
+    """Return a call with the arguments that ``functools.partial`` bound before.
+
+    Parameters
+    ----------
+    node : ast.Call
+        The call that invokes the partial.
+    partial : Made | None
+        The call that made it, if there is one.
+
+    Returns
+    -------
+    tuple[ast.Call, dict[ast.expr, Scope]]
+        The whole call, and the scope of each expression in a bound argument.
+    """
+    arguments, keywords = [*node.args], [*node.keywords]
+    bound: dict[ast.expr, Scope] = {}
+    while partial is not None:
+        # A later value for a keyword replaces the one that is bound.
+        given = {keyword.arg for keyword in keywords}
+        named = [item for item in partial.call.keywords if item.arg not in given]
+        first = partial.call.args[1:]
+        for value in (*first, *(item.value for item in named)):
+            parts = (part for part in ast.walk(value) if isinstance(part, ast.expr))
+            bound |= dict.fromkeys(parts, partial.scope)
+        arguments, keywords = [*first, *arguments], [*named, *keywords]
+        partial = partial.inner
+    return ast.Call(node.func, arguments, keywords), bound
 
 
 def computed_parts(types: cabc.Iterable[ast.expr | None]) -> list[ast.expr]:

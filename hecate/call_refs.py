@@ -79,14 +79,14 @@ class Made:
         The call.
     scope : Scope
         The scope that evaluates it.
-    has_first : bool
-        Whether ``functools.partial`` already gave the first argument.
+    inner : Made | None
+        The ``functools.partial`` call whose result this one binds more of.
     """
 
     maker: str
     call: ast.Call
     scope: Scope
-    has_first: bool = False
+    inner: Made | None = None
 
 
 @dc.dataclass(frozen=True, slots=True)

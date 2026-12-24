@@ -321,8 +321,7 @@ def _bound(ref: Ref, partial: ast.Call, scope: Scope) -> Ref:
         return ref
     match ref:
         case ExternalRef(name=name, made=made):
-            has_first = len(partial.args) > 1 or (made is not None and made.has_first)
-            return ExternalRef(name, Made(name, partial, scope, has_first))
+            return ExternalRef(name, Made(name, partial, scope, inner=made))
         case Opaque(attribute=attribute):
             # What its maker received no longer tells what it could return.
             return Opaque(attribute)

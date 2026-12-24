@@ -385,7 +385,9 @@ applies to a `match` pattern that the source does not decide.
 ### What Hecate follows
 
 - Functions, methods and classes, identified by qualified name through imports,
-  re-exports, module aliases, local aliases and `functools.partial`.
+  re-exports, module aliases, local aliases and `functools.partial`. Arguments
+  that a partial binds to something outside the scan count when it is called, so
+  `await partial(asyncio.gather, first())(second())` awaits both.
 - Methods of `self`, `cls` and a local instance of a scanned class, including
   inherited methods in Python's method resolution order. A base outside the
   scan could define any method, so the bases after it settle nothing. Overrides

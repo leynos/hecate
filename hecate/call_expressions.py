@@ -17,7 +17,7 @@ from .call_kinds import is_always_true
 from .call_recording import SiteRecorder
 from .call_refs import ExternalRef, InstanceRef, Scope
 from .call_sites import ANY_OUTCOME, EXIT_USES, Reach, Use
-from .call_syntax import argument_uses
+from .call_syntax import argument_uses, whole_call
 from .known_callables import EXITS
 from .obligations import Branch
 from .scope_names import defaults, own_nodes
@@ -156,14 +156,30 @@ class ExpressionWalker:
         names = {ref.name for ref in refs if isinstance(ref, ExternalRef)}
         is_settled = len(refs) == 1 and self._names.covers(node.func)
         self._receiver(node.func)
-        known = names if is_settled and not _has_first(refs) else names | {""}
-        for argument, argument_use in argument_uses(node, known, use):
-            begun = self._enter(argument, argument_use)
-            if argument_use is Use.ITERATE:
-                self._finish(begun)
+        if is_settled:
+            self._arguments(node, refs[0], use)
+        else:
+            # Something else may take the arguments, and only pass them on.
+            self._each(value for value, _ in argument_uses(node, names | {""}, use))
         self._use(refs, use, node, is_settled=is_settled)
         if names & EXITS:
             self._limit(Reach.NO if is_settled else Reach.DOUBTFUL)
+
+    def _arguments(self, node: ast.Call, callee: Ref, use: Use) -> None:
+        """Walk the arguments of a call, and use those that it binds already."""
+        name, made = "", None
+        if isinstance(callee, ExternalRef):
+            name, made = callee.name, callee.made
+        whole, bound = whole_call(node, made)
+        for argument, argument_use in argument_uses(whole, {name}, use):
+            scope = bound.get(argument, self._scope)
+            if argument in bound and argument_use is Use.FORWARD:
+                # Making the partial already passed this argument on.
+                continue
+            with self._recorder.certainty(is_settled=scope == self._scope):
+                begun = self._enter(argument, argument_use)
+                if argument_use is Use.ITERATE:
+                    self._finish(begun)
 
     def _use(
         self, refs: tuple[Ref, ...], use: Use, node: ast.expr, *, is_settled: bool
@@ -347,10 +363,3 @@ _EXPRESSIONS: dict[typ.Any, cabc.Callable[[ExpressionWalker, typ.Any, Use], None
     ast.Lambda: ExpressionWalker._lambda,
     (ast.Name, ast.Attribute): ExpressionWalker._reference,
 }
-
-
-def _has_first(refs: tuple[Ref, ...]) -> bool:
-    """Return whether ``functools.partial`` gave a callee its first argument."""
-    # The first argument in the call itself is then a later one.
-    made = [ref.made for ref in refs if isinstance(ref, ExternalRef)]
-    return any(item is not None and item.has_first for item in made)
