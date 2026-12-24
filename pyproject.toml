@@ -494,8 +494,9 @@ type = "method"
 full_name = [
     "hecate.call_graph.CallGraph.bodies",
     "hecate.call_graph.CallGraph.sites",
+    "hecate.call_graph.CallGraph.succeeds",
 ]
-reason = "hecate.path_search.PathSearch invokes bodies and sites on the graph it holds."
+reason = "hecate.path_search.PathSearch invokes bodies, sites and succeeds on the graph it holds."
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"
@@ -509,7 +510,7 @@ reason = "hecate.call_graph.CallGraph calls effects, and hecate.call_results.Res
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"
 full_name = ["hecate.call_results.Results.suits"]
-reason = "hecate.call_graph.CallGraph._ends calls this method through its results attribute, and hecate.path_search.PathSearch._satisfies does so through its graph."
+reason = "hecate.call_graph.CallGraph calls this method in succeeds and _ends, through its private results attribute."
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"

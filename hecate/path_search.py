@@ -225,5 +225,5 @@ class PathSearch:
         if site.use in _ACTION_USES[action]:
             if action is Action.CALL:
                 return True
-            return _CERTAINTIES[self._graph.results.suits(site)]
+            return _CERTAINTIES[self._graph.succeeds(site)]
         return False if site.use is Use.FORWARD else None

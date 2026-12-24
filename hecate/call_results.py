@@ -25,6 +25,9 @@ if typ.TYPE_CHECKING:
     from .call_resolution import Resolver
     from .call_sites import CallSite
 
+    #: Tells how surely control comes back from a use.
+    type Returns = cabc.Callable[[CallSite], Reach]
+
 #: The methods of which an instance needs one, for each use that calls one.
 _INSTANCE_METHODS = {
     Use.AWAIT: ("__await__",),
@@ -54,6 +57,23 @@ _ITERABLES = (
 _PLAIN_VALUES = (*_ITERABLES, ast.Constant, ast.Lambda, ast.Compare)
 
 
+@dc.dataclass(frozen=True, slots=True)
+class _Trail:
+    """The plain functions that a result has passed through."""
+
+    returns: Returns
+    passed: frozenset[FunctionInfo] = frozenset()
+
+    def through(self, function: FunctionInfo) -> _Trail:
+        """Return the trail with one more function."""
+        return dc.replace(self, passed=self.passed | {function})
+
+    def end(self, site: CallSite) -> Reach:
+        """Return how surely the use of what the trail leads to comes back."""
+        # Without a function in between, the caller already knows.
+        return self.returns(site) if self.passed else Reach.YES
+
+
 class Results:
     """Decide how surely control gets past the use of a callee's result.
 
@@ -70,39 +90,45 @@ class Results:
         self._resolver = resolver
         self._protocols = protocols
 
-    def suits(self, site: CallSite) -> Reach:
+    def suits(self, site: CallSite, returns: Returns) -> Reach:
         """Return how surely the result of a callee suits its use.
 
         Parameters
         ----------
         site : CallSite
             The use to examine.
+        returns : Returns
+            Tells how surely control comes back from the same use of whatever
+            the callee hands on, such as a coroutine that another function made.
 
         Returns
         -------
         Reach
             ``Reach.NO`` when the use certainly raises.
         """
-        return self._of(site, frozenset())
+        return self._of(site, _Trail(returns))
 
-    def _of(self, site: CallSite, seen: frozenset[FunctionInfo]) -> Reach:
+    def _of(self, site: CallSite, trail: _Trail) -> Reach:
         """Return how surely a call to one callee gives a suitable result."""
         match site.callee:
             case FunctionInfo() as function:
-                found = self._returned(function, site, seen)
+                found = self._returned(function, site, trail)
                 # A subclass can override a method that this source defines.
                 return found if function.owner is None else max(Reach.DOUBTFUL, found)
             case ClassInfo() as cls:
-                return min(self._protocols.entry(site), self._instance(cls, site))
+                support = min(
+                    self._protocols.entry(site), self._instance(cls, site, trail)
+                )
+                return min(support, trail.end(site))
             case None | ExternalRef():
                 return Reach.YES
             case _:
                 return Reach.DOUBTFUL
 
-    def _instance(self, cls: ClassInfo, site: CallSite) -> Reach:
+    def _instance(self, cls: ClassInfo, site: CallSite, trail: _Trail) -> Reach:
         """Return how surely an instance has a method that gives what is needed."""
         hierarchy = self._resolver.hierarchy
-        found = min(self._supported(cls, site.use), self._awaited(cls, site))
+        found = min(self._supported(cls, site.use), self._awaited(cls, site, trail))
         return found if hierarchy.keeps_instance(cls) else max(Reach.DOUBTFUL, found)
 
     def _supported(self, cls: ClassInfo, use: Use) -> Reach:
@@ -116,31 +142,29 @@ class Results:
             return Reach.YES
         return Reach.DOUBTFUL if False in support else Reach.NO
 
-    def _awaited(self, cls: ClassInfo, site: CallSite) -> Reach:
+    def _awaited(self, cls: ClassInfo, site: CallSite, trail: _Trail) -> Reach:
         """Return how surely Python can await what a context method returns."""
         name = awaited_method(site.use)
         method = self._resolver.hierarchy.method(cls, name) if name else None
         if method is None:
             return Reach.YES
         result = dc.replace(site, callee=method.function, use=Use.AWAIT)
-        found = self._returned(method.function, result, frozenset())
+        found = self._returned(method.function, result, _Trail(trail.returns))
         return found if method.is_settled else Reach.DOUBTFUL
 
-    def _returned(
-        self, function: FunctionInfo, site: CallSite, seen: frozenset[FunctionInfo]
-    ) -> Reach:
+    def _returned(self, function: FunctionInfo, site: CallSite, trail: _Trail) -> Reach:
         """Return how surely everything that a function returns suits a use."""
         found = kind_of(function, self._resolver)
         if site.use not in _DEMANDING_USES or not found.is_transparent:
             return Reach.YES
         if found.kind is not Kind.FUNCTION:
-            return Reach.NO if found.runs(site.use) is None else Reach.YES
-        if function in seen:
+            return Reach.NO if found.runs(site.use) is None else trail.end(site)
+        if function in trail.passed:
             return Reach.DOUBTFUL
         scope = Scope(function.module, function)
-        seen |= {function}
+        trail = trail.through(function)
         return _joined(
-            self._value(value, scope, site, seen)
+            self._value(value, scope, site, trail)
             for returned in _returns(function)
             for value in _choices(returned)
         )
@@ -150,7 +174,7 @@ class Results:
         value: ast.expr | None,
         scope: Scope,
         site: CallSite,
-        seen: frozenset[FunctionInfo],
+        trail: _Trail,
     ) -> Reach:
         """Return how surely one returned expression suits a use."""
         if value is None or isinstance(value, _PLAIN_VALUES):
@@ -164,7 +188,7 @@ class Results:
             # An instance suits a use exactly as calling its class does.
             ref = ref.cls if isinstance(ref, InstanceRef) else Opaque()
         callee = Opaque() if others else ref
-        return self._of(dc.replace(site, callee=callee), seen)
+        return self._of(dc.replace(site, callee=callee), trail)
 
 
 def _choices(value: ast.expr | None) -> list[ast.expr | None]:

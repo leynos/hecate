@@ -14,7 +14,7 @@ import typing as typ
 
 from .call_flow import FlowWalker
 from .call_index import FunctionInfo
-from .call_kinds import kind_of
+from .call_kinds import Kind, kind_of
 from .call_protocols import Protocols, may_drop
 from .call_results import Results
 from .call_returns import CallOutcomes
@@ -71,18 +71,13 @@ class CallGraph:
         The resolver that identifies each callee.
     mode : Mode | None
         The mode whose assumptions apply, or ``None`` for no assumptions.
-
-    Attributes
-    ----------
-    results : Results
-        Whether each use can take its callee's result, which no mode changes.
     """
 
     def __init__(self, resolver: Resolver, mode: Mode | None) -> None:
         """Index the mode's assumptions by the function they concern."""
         self._resolver = resolver
         self._protocols = Protocols(resolver)
-        self.results = Results(resolver, self._protocols)
+        self._results = Results(resolver, self._protocols)
         self._assumed: dict[FunctionInfo, dict[str, bool]] = {}
         self._sites: dict[Run, tuple[CallSite, ...]] = {}
         self._outcomes = CallOutcomes(self._ending)
@@ -108,6 +103,25 @@ class CallGraph:
         if run not in self._sites:
             self._sites[run] = self._find(run)
         return self._sites[run]
+
+    def succeeds(self, site: CallSite) -> Reach:
+        """Return how surely a use gets a result that it can take.
+
+        Parameters
+        ----------
+        site : CallSite
+            The use to examine.
+
+        Returns
+        -------
+        Reach
+            ``Reach.NO`` when the callee never returns, or returns something
+            that makes the use raise.
+        """
+        # What an awaited or entered body does later is no concern here.
+        called = self._ends(self._outcomes.of, dc.replace(site, use=Use.CALL))
+        suits = self._results.suits(site, lambda _: Reach.YES)
+        return min(called.returns, suits)
 
     def _find(self, run: Run) -> tuple[CallSite, ...]:
         """Walk the function that holds a run, and keep what the run reaches."""
@@ -151,7 +165,9 @@ class CallGraph:
         self, outcome: cabc.Callable[[FunctionInfo], Outcome], site: CallSite
     ) -> Outcome:
         """Return how control can leave a use of a callable."""
-        returns = self.results.suits(site)
+        returns = self._results.suits(
+            site, lambda handed: self._ends(outcome, handed).returns
+        )
         if returns is Reach.NO:
             return Outcome(Reach.NO, Reach.YES)
         bodies = [body for body, effect in self._protocols.effects(site) if effect]
@@ -173,7 +189,8 @@ class CallGraph:
         outcome: cabc.Callable[[FunctionInfo], Outcome],
     ) -> Outcome:
         """Return how control can leave one body that a use runs."""
-        if site.use is Use.SCHEDULE:
+        kind = kind_of(body, self._resolver).kind
+        if site.use is Use.SCHEDULE and kind is Kind.COROUTINE:
             return ANY_OUTCOME
         found = outcome(body)
         # Entering a context manager that does not yield raises, and so does

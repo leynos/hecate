@@ -176,6 +176,55 @@ def test_async_exit_awaits_its_method(
     assert call_outcome(tmp_path, source) == expected, source
 
 
+_FAILING_ENTRY = """\
+async def fail(): raise ValueError
+class stop:
+    def __aenter__(self): return fail()
+    async def __aexit__(self, *_): ..."""
+
+
+@pytest.mark.parametrize(
+    ("maker", "use"),
+    [
+        ("async def stop(): raise ValueError", "await"),
+        ("async def stop():\n    while True: ...", "await"),
+        (
+            "@contextlib.contextmanager\ndef stop():\n    raise ValueError\n    yield",
+            "with",
+        ),
+        (_FAILING_ENTRY, "async with"),
+    ],
+)
+def test_returned_work_must_end_too(tmp_path: Path, maker: str, use: str) -> None:
+    """Handing on a coroutine does not hide that it never returns."""
+    source = f"{_MAKERS}{maker}\ndef made(x): return stop()\n"
+    source += f"async def run(x):\n    {_USES[use]}\n"
+    assert call_outcome(tmp_path, source) == "missing", source
+
+
+def test_handler_sees_what_returned_work_raises(tmp_path: Path) -> None:
+    """The exception still reaches the caller."""
+    source = (
+        "async def stop(): raise ValueError\ndef made(): return stop()\n"
+        "async def run(x):\n    try: await made()\n    except ValueError: target()\n"
+    )
+    assert call_outcome(tmp_path, source) == "evidenced", source
+
+
+@pytest.mark.parametrize(
+    ("keyword", "expected"), [("def", "missing"), ("async def", "evidenced")]
+)
+def test_scheduled_call_runs_a_plain_function_at_once(
+    tmp_path: Path, keyword: str, expected: str
+) -> None:
+    """Only a coroutine's body waits for the task."""
+    source = (
+        f"import asyncio\n{keyword} stop(): raise ValueError\n"
+        "async def run(x):\n    asyncio.create_task(stop())\n    target()\n"
+    )
+    assert call_outcome(tmp_path, source) == expected, source
+
+
 def test_returned_manager_awaits_its_exit(tmp_path: Path) -> None:
     """A function in between does not hide that leaving fails."""
     use = "async with made(): ...\n    target()"
@@ -195,6 +244,12 @@ def test_overridable_method_is_only_doubtful(tmp_path: Path) -> None:
     assert call_outcome(tmp_path, source) == "unknown", source
 
 
+_REFUSING = (
+    "class target:\n    def __init__(self, x): raise ValueError\n"
+    "    def __await__(self): yield"
+)
+
+
 @pytest.mark.parametrize(
     ("definition", "action", "expected"),
     [
@@ -204,6 +259,13 @@ def test_overridable_method_is_only_doubtful(tmp_path: Path) -> None:
         ("def target(x): ...", Action.ENTER, "missing"),
         ("def target(x): return x", Action.ENTER, "unknown"),
         ("def target(x): ...", Action.CALL, "evidenced"),
+        ("def target(x): raise ValueError", Action.AWAIT, "missing"),
+        ("def target(x): raise ValueError", Action.ENTER, "missing"),
+        ("def target(x): raise ValueError", Action.CALL, "evidenced"),
+        ("def target(x):\n    while True: ...", Action.AWAIT, "missing"),
+        ("def target(x): return stop()", Action.AWAIT, "missing"),
+        ("async def target(x): raise ValueError", Action.AWAIT, "evidenced"),
+        (_REFUSING, Action.AWAIT, "unknown"),
     ],
 )
 def test_failed_use_does_not_satisfy_the_action(
@@ -211,5 +273,6 @@ def test_failed_use_does_not_satisfy_the_action(
 ) -> None:
     """An attempt that raises neither awaits nor enters the target."""
     use = "with target(x): ..." if action is Action.ENTER else "await target(x)"
-    source = f"{definition}\nasync def run(x):\n    {use}\n"
+    helper = "def stop(): raise ValueError\n"
+    source = f"{helper}{definition}\nasync def run(x):\n    {use}\n"
     assert call_outcome(tmp_path, source, action) == expected, source

@@ -410,12 +410,12 @@ applies to a `match` pattern that the source does not decide.
   managers when entered. Calling one without that step does not run its body.
   The same holds for a generator expression that nothing iterates.
 - The result that a statement needs. `await`, `with` and iteration raise if a
-  scanned function certainly returns something unsuitable, so the code after
-  them is unreachable, and an `await` or `enter` action is not met. The same
-  holds if `__aenter__` or `__aexit__` returns nothing to await. When the
-  source does not settle what a function returns, both are `unknown`. Hecate
-  does not tell an asynchronous iterator from a synchronous one, and assumes
-  that a function outside the scan returns something suitable.
+  scanned function certainly returns something unsuitable, or never returns, so
+  the code after them is unreachable, and an `await` or `enter` action is not
+  met. The same holds if `__aenter__` or `__aexit__` returns nothing to await.
+  When the source does not settle what a function returns, both are `unknown`.
+  Hecate does not tell an asynchronous iterator from a synchronous one, and
+  assumes that a function outside the scan returns something suitable.
 - The two halves of a context manager. `with` runs `__enter__`, or a decorated
   generator up to its `yield`, and `async with` runs `__aenter__`. The exit
   code runs only if control can leave the body, so an endless body never
