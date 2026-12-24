@@ -157,6 +157,23 @@ def special_methods(use: Use) -> tuple[str, ...]:
     return constructors
 
 
+def awaited_method(use: Use) -> str | None:
+    """Return the method whose result Python awaits for a use.
+
+    Parameters
+    ----------
+    use : Use
+        What the code does with an instance.
+
+    Returns
+    -------
+    str | None
+        The method's name, or ``None`` when the use awaits no method.
+    """
+    name = _CONTEXT_METHODS.get(use)
+    return name if name in _AWAITED_METHODS else None
+
+
 def may_drop(body: FunctionInfo) -> bool:
     """Return whether leaving a context manager can drop an exception.
 

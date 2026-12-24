@@ -12,7 +12,7 @@ import dataclasses as dc
 import typing as typ
 
 from .call_graph import Run
-from .call_sites import EXIT_USES, CallSite, Use
+from .call_sites import EXIT_USES, CallSite, Reach, Use
 from .obligations import Action, Step
 
 if typ.TYPE_CHECKING:
@@ -26,6 +26,13 @@ _ACTION_USES = {
     Action.CALL: frozenset(Use) - {Use.REFER},
     Action.AWAIT: frozenset({Use.AWAIT}),
     Action.ENTER: frozenset(EXIT_USES),
+}
+
+#: What a use that may fail means for an action that needs it to succeed.
+_CERTAINTIES: dict[Reach, Certainty] = {
+    Reach.NO: None,
+    Reach.DOUBTFUL: False,
+    Reach.YES: True,
 }
 
 type Obstacle = typ.Literal["opaque", "inert", "limit"]
@@ -216,9 +223,7 @@ class PathSearch:
         if site.use is Use.REFER:
             return False
         if site.use in _ACTION_USES[action]:
-            return (
-                self._graph.protocols.can_enter(site)
-                if action is Action.ENTER
-                else True
-            )
+            if action is Action.CALL:
+                return True
+            return _CERTAINTIES[self._graph.results.suits(site)]
         return False if site.use is Use.FORWARD else None

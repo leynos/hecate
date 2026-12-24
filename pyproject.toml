@@ -504,7 +504,12 @@ full_name = [
     "hecate.call_protocols.Protocols.effects",
     "hecate.call_protocols.Protocols.entry",
 ]
-reason = "hecate.call_graph.CallGraph calls effects and entry through its protocols attribute, and hecate.path_search.PathSearch._satisfies calls can_enter through it when the goal action is ENTER."
+reason = "hecate.call_graph.CallGraph calls effects, and hecate.call_results.Results calls entry, through the Protocols object that each holds; entry calls can_enter."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = ["hecate.call_results.Results.suits"]
+reason = "hecate.call_graph.CallGraph._ends calls this method through its results attribute, and hecate.path_search.PathSearch._satisfies does so through its graph."
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"
@@ -620,9 +625,6 @@ reason = "The smallest coherent shared implementation would be one membership te
 [[tool.duplication_gate.allow]]
 unit = "hecate/classification.py"
 reason = "The violation branch and _record_warning build one classified-edge diagnostic from the same edge fields but into two different record types and two different destination maps; the fields are the edge and the two group names, so any shared constructor would have to be told which diagnostic and which map to use, which is the mode-parameter helper this plan forbids. nose reports both copies as unnamed fragments, so only a file key can address them."
-[[tool.duplication_gate.allow]]
-members = ["hecate/call_hiding.py", "hecate/path_search.py"]
-reason = "Both files only open with a type-checking import block that names collections.abc and types from two sibling modules; an import list cannot be factored into shared code."
 [[tool.duplication_gate.allow]]
 members = ["hecate/classification.py", "hecate/call_index.py"]
 reason = "Each declares its own record whose fields start as empty dictionaries; the names, key types and value types all differ, so only the default_factory spelling repeats and there is no shared behaviour to extract."

@@ -14,8 +14,8 @@ import typing as typ
 from .call_conditions import evaluate, links, typing_guards
 from .call_index import ClassInfo, FunctionInfo
 from .call_recording import SiteRecorder
-from .call_refs import ExternalRef, Scope
-from .call_sites import ANY_OUTCOME, Reach, Use
+from .call_refs import ExternalRef, InstanceRef, Scope
+from .call_sites import ANY_OUTCOME, EXIT_USES, Reach, Use
 from .call_syntax import argument_uses, defaults
 from .known_callables import EXITS
 from .obligations import Branch
@@ -243,6 +243,8 @@ class ExpressionWalker:
 
     def _walrus(self, node: ast.NamedExpr, use: Use) -> None:
         """Use the value directly, as well as binding it."""
+        if use is Use.CALL and not self._holds(node.target, node.value):
+            use = Use.FORWARD
         self._expression(node.value, use)
         self._names.bind(node.target.id, node.value)
 
@@ -260,28 +262,43 @@ class ExpressionWalker:
             return
         held = self._held_call(node)
         if held is not None:
-            refs = self._resolver.resolve(held.func, self._scope)
+            call, scope = held
+            refs = self._resolver.resolve(call.func, scope)
             self._use(refs, use, node, is_settled=self._names.covers(node))
             return
         if isinstance(node, ast.Attribute) or not self._is_local(node.id):
             self._may_raise()
+        self._mention(node, use)
+
+    def _mention(self, node: ast.Name | ast.Attribute, use: Use) -> None:
+        """Record what a value may be when no single call explains it."""
         with self._recorder.certainty(is_settled=False):
             for ref in self._resolver.resolve(node, self._scope):
                 if isinstance(ref, FunctionInfo | ClassInfo):
                     self._recorder.append(ref, Use.REFER, node)
+                elif isinstance(ref, InstanceRef) and use in EXIT_USES:
+                    self._recorder.append(ref.cls, use, node)
 
     def _is_local(self, name: str) -> bool:
         """Return whether a function binds the name itself."""
         return name in self._resolver.locals(self._function)
 
-    def _held_call(self, node: ast.expr) -> ast.Call | None:
-        """Return the call whose result a local name holds."""
+    def _holds(self, target: ast.Name, value: ast.expr) -> bool:
+        """Return whether every use of a name leads back to one call."""
+        # Without that link the value has to count as passed on, or a use that
+        # runs its body would go unnoticed.
+        held = self._resolver.locals(self._function).get(target.id)
+        return held is value and isinstance(value, ast.Call)
+
+    def _held_call(self, node: ast.expr) -> tuple[ast.Call, Scope] | None:
+        """Return the call whose result a name holds, and where it was made."""
         if not isinstance(node, ast.Name):
             return None
-        value = self._resolver.locals(self._function).get(node.id)
-        if isinstance(value, ast.Await):
-            return None
-        return value if isinstance(value, ast.Call) else None
+        match self._resolver.binding(node.id, self._function):
+            case (function, ast.Call() as call):
+                return call, Scope(function.module, function)
+            case _:
+                return None
 
 
 _EXPRESSIONS: dict[typ.Any, cabc.Callable[[ExpressionWalker, typ.Any, Use], None]] = {

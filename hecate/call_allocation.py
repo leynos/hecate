@@ -11,7 +11,7 @@ import collections
 import typing as typ
 
 from .call_refs import ExternalRef, Ref, Scope
-from .scope_names import own_nodes, parameters, scope_bindings
+from .scope_names import own_nodes, parameters, returned_values, scope_bindings
 
 if typ.TYPE_CHECKING:
     from .call_index import FunctionInfo
@@ -45,12 +45,11 @@ def makes_instance(allocator: FunctionInfo, resolve: Resolve) -> bool:
     if any(isinstance(node, ast.Yield | ast.YieldFrom) for node in own_nodes(body)):
         return False
     made = _names_of_new_instances(allocator, resolve)
-    results = [node.value for node in own_nodes(body) if isinstance(node, ast.Return)]
     return all(
         result.id in made
         if isinstance(result, ast.Name)
         else _is_new(result, allocator, resolve)
-        for result in results
+        for result in returned_values(body)
     )
 
 

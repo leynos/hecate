@@ -14,6 +14,7 @@ from hecate.call_syntax import (
     defaults,
 )
 from hecate.known_callables import first_argument_use
+from hecate.scope_names import returned_values
 
 
 def _expression(source: str) -> ast.expr:
@@ -92,3 +93,11 @@ def test_definition_evaluates_defaults_and_annotations() -> None:
     assert [ast.unparse(item) for item in annotation_parts(node)] == ["g()", "k()"], (
         "the return annotation must follow the parameters"
     )
+
+
+def test_returned_values_belong_to_one_function() -> None:
+    """A nested function returns to its own caller."""
+    source = "if a: return\ndef f(): return 1\nfor b in c: return b"
+    body = ast.parse(source).body
+    found = [value and ast.unparse(value) for value in returned_values(body)]
+    assert found == [None, "b"], "a bare return gives None"

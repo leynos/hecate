@@ -281,12 +281,14 @@ walks comprehensions and `yield` expressions, `call_contexts.py` walks its
 yield a `CallSite` for each reachable use. `call_returns.py` finds the helpers
 that never return, so that nothing after a call to one counts. `call_kinds.py`
 says which use runs a function's body, and `call_protocols.py` which special
-methods a use of a class calls. `call_graph.py` combines them to list the
-bodies that each site runs. `call_syntax.py` picks out the parts of a call or a
-definition that Python evaluates, and `known_callables.py` holds the tables of
-standard functions that run or iterate an argument. `call_recording.py` turns
-each resolved callee into sites, and `settled_names.py` tracks which local
-bindings must have run before a use.
+methods a use of a class calls. `call_results.py` decides whether what a
+function returns suits an `await`, a `with` or an iteration, because Python
+raises there otherwise. `call_graph.py` combines them to list the bodies that
+each site runs. `call_syntax.py` picks out the parts of a call or a definition
+that Python evaluates, and `known_callables.py` holds the tables of standard
+functions that run or iterate an argument. `call_recording.py` turns each
+resolved callee into sites, and `settled_names.py` tracks which local bindings
+must have run before a use.
 
 Keep one rule when extending these modules: a site is certain only if the
 source leaves no other possibility. Return `Opaque` for anything else.

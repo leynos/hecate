@@ -16,6 +16,7 @@ from .call_flow import FlowWalker
 from .call_index import FunctionInfo
 from .call_kinds import kind_of
 from .call_protocols import Protocols, may_drop
+from .call_results import Results
 from .call_returns import CallOutcomes
 from .call_sites import ANY_OUTCOME, EXIT_USES, LATER_USES, Outcome, Reach, Use
 
@@ -73,14 +74,15 @@ class CallGraph:
 
     Attributes
     ----------
-    protocols : Protocols
-        What each use of a callable runs, which no mode changes.
+    results : Results
+        Whether each use can take its callee's result, which no mode changes.
     """
 
     def __init__(self, resolver: Resolver, mode: Mode | None) -> None:
         """Index the mode's assumptions by the function they concern."""
         self._resolver = resolver
-        self.protocols = Protocols(resolver)
+        self._protocols = Protocols(resolver)
+        self.results = Results(resolver, self._protocols)
         self._assumed: dict[FunctionInfo, dict[str, bool]] = {}
         self._sites: dict[Run, tuple[CallSite, ...]] = {}
         self._outcomes = CallOutcomes(self._ending)
@@ -149,10 +151,10 @@ class CallGraph:
         self, outcome: cabc.Callable[[FunctionInfo], Outcome], site: CallSite
     ) -> Outcome:
         """Return how control can leave a use of a callable."""
-        returns = self.protocols.entry(site)
+        returns = self.results.suits(site)
         if returns is Reach.NO:
             return Outcome(Reach.NO, Reach.YES)
-        bodies = [body for body, effect in self.protocols.effects(site) if effect]
+        bodies = [body for body, effect in self._protocols.effects(site) if effect]
         raises = Reach.NO if bodies else Reach.YES
         yields = passes = Reach.DOUBTFUL
         for body in bodies:
@@ -206,7 +208,7 @@ class CallGraph:
         """
         previous: FunctionInfo | None = None
         is_certain = site.is_certain
-        for body, effect in self.protocols.effects(site):
+        for body, effect in self._protocols.effects(site):
             if effect is None:
                 continue
             # Each method runs only if the one before it returns.

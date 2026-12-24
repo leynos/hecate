@@ -409,6 +409,13 @@ applies to a `match` pattern that the source does not decide.
 - Coroutines when awaited or scheduled, generators when iterated, and context
   managers when entered. Calling one without that step does not run its body.
   The same holds for a generator expression that nothing iterates.
+- The result that a statement needs. `await`, `with` and iteration raise if a
+  scanned function certainly returns something unsuitable, so the code after
+  them is unreachable, and an `await` or `enter` action is not met. The same
+  holds if `__aenter__` or `__aexit__` returns nothing to await. When the
+  source does not settle what a function returns, both are `unknown`. Hecate
+  does not tell an asynchronous iterator from a synchronous one, and assumes
+  that a function outside the scan returns something suitable.
 - The two halves of a context manager. `with` runs `__enter__`, or a decorated
   generator up to its `yield`, and `async with` runs `__aenter__`. The exit
   code runs only if control can leave the body, so an endless body never
@@ -448,6 +455,12 @@ connect it to the target. The result is then `missing`, because `unknown` for
 every such call would let `unknown = "warn"` hide a removed worker. Give Hecate
 a direct call where the wiring matters, or accept the gap with
 `unknown = "warn"`.
+
+Python also calls some methods without a visible call: operators, properties,
+`__iter__`, `__next__` and `__await__`, for example. Hecate follows only the
+constructors and the context-manager methods described above, so a route
+through any other such method may be reported as `missing`. Name the method
+itself as the root, or call the target directly.
 
 The search visits each function once, so recursion ends it. `max_depth` limits
 the number of steps in a path and defaults to `50`.

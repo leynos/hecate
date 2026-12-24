@@ -101,10 +101,11 @@ class FlowWalker(ContextWalker):
         self._may_raise()
 
     def _assign(self, node: ast.Assign | ast.AnnAssign) -> None:
-        """Hold a plain name's value until its use, and pass on any other."""
+        """Hold a value that its name identifies until its use, or pass it on."""
         plain = plain_assignment(node)
         if node.value is not None:
-            self._expression(node.value, Use.CALL if plain else Use.FORWARD)
+            is_held = plain is not None and self._holds(*plain)
+            self._expression(node.value, Use.CALL if is_held else Use.FORWARD)
         self._each(node.targets if isinstance(node, ast.Assign) else [node.target])
         if plain:
             target, value = plain

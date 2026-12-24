@@ -248,3 +248,19 @@ def plain_assignment(node: ast.AST) -> tuple[ast.Name, ast.expr] | None:
             return target, value
         case _:
             return None
+
+
+def returned_values(body: list[ast.stmt]) -> list[ast.expr | None]:
+    """Return what each ``return`` in a function's own body gives.
+
+    Parameters
+    ----------
+    body : list[ast.stmt]
+        The body to read. Nested functions and classes are skipped.
+
+    Returns
+    -------
+    list[ast.expr | None]
+        The expressions, with ``None`` for a bare ``return``.
+    """
+    return [node.value for node in own_nodes(body) if isinstance(node, ast.Return)]

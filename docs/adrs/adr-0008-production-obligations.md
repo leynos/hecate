@@ -61,6 +61,15 @@ evidence for a plain `with`, and exit code as evidence after a body that never
 ends. The search therefore visits the entry and exit halves of a decorated
 generator separately.
 
+A use can also fail. `await`, `with` and iteration raise when the callee
+returns something unsuitable, and code after them was evidence although it
+never runs. The analysis therefore examines what a scanned function returns,
+and what `__aenter__` and `__aexit__` give Python to await.
+
+A result can wait in a local name until its use. That holds only while one
+assignment identifies it. In any other case the value counts as passed on, so
+`manager = worker() if enabled else nullcontext()` leads to `unknown`.
+
 A plain generator is split in the same way. Iterating runs it to its first
 `yield`, and a second use, recorded where the consumer goes on, runs the rest.
 Without the split, `for item in items(): break` was evidence for code after the
