@@ -85,22 +85,6 @@ def computed_parts(types: cabc.Iterable[ast.expr | None]) -> list[ast.expr]:
     return parts
 
 
-def defaults(arguments: ast.arguments) -> list[ast.expr]:
-    """Return the default values that a definition evaluates.
-
-    Parameters
-    ----------
-    arguments : ast.arguments
-        The parameters of the definition.
-
-    Returns
-    -------
-    list[ast.expr]
-        The defaults, without the parameters that have none.
-    """
-    return [*arguments.defaults, *filter(None, arguments.kw_defaults)]
-
-
 def annotation_parts(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.expr]:
     """Return what a signature's annotations compute, if anything reads them.
 

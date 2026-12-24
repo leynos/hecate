@@ -19,6 +19,7 @@ if typ.TYPE_CHECKING:
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _DEFINITIONS = (*_FUNCTIONS, ast.ClassDef)
 _NESTED_SCOPES = (*_DEFINITIONS, ast.Lambda)
+_COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 _BRANCHING = (
     ast.If,
     ast.For,
@@ -29,9 +30,13 @@ _BRANCHING = (
     ast.TryStar,
 )
 
+type _Comprehension = ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
+
 
 def own_nodes(roots: cabc.Iterable[ast.AST]) -> cabc.Iterator[ast.AST]:
     """Yield nodes in source order without entering a nested scope's body.
+
+    A nested definition's header belongs to the scope that makes it.
 
     Parameters
     ----------
@@ -47,8 +52,49 @@ def own_nodes(roots: cabc.Iterable[ast.AST]) -> cabc.Iterator[ast.AST]:
     while pending:
         node = pending.pop()
         yield node
-        if not isinstance(node, _NESTED_SCOPES):
-            pending.extend([*ast.iter_child_nodes(node)][::-1])
+        is_nested = isinstance(node, _NESTED_SCOPES)
+        inner = header_parts(node) if is_nested else ast.iter_child_nodes(node)
+        pending.extend([*inner][::-1])
+
+
+def header_parts(
+    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda,
+) -> list[ast.expr]:
+    """Return what the enclosing scope evaluates to make a nested definition.
+
+    Parameters
+    ----------
+    node : ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda
+        The nested definition.
+
+    Returns
+    -------
+    list[ast.expr]
+        The decorators, and the defaults or bases. Annotations are left out,
+        because Python may defer them.
+    """
+    if isinstance(node, ast.Lambda):
+        return defaults(node.args)
+    if isinstance(node, ast.ClassDef):
+        keywords = [keyword.value for keyword in node.keywords]
+        return [*node.decorator_list, *node.bases, *keywords]
+    return [*node.decorator_list, *defaults(node.args)]
+
+
+def defaults(arguments: ast.arguments) -> list[ast.expr]:
+    """Return the default values that a definition evaluates.
+
+    Parameters
+    ----------
+    arguments : ast.arguments
+        The parameters of the definition.
+
+    Returns
+    -------
+    list[ast.expr]
+        The defaults, without the parameters that have none.
+    """
+    return [*arguments.defaults, *filter(None, arguments.kw_defaults)]
 
 
 def parameters(arguments: ast.arguments) -> list[ast.arg]:
@@ -197,7 +243,58 @@ def _inner_names(scope: ast.AST) -> set[str]:
         if isinstance(child, ast.comprehension)
         for node in ast.walk(child.target)
     ]
-    return {node.id for node in targets if isinstance(node, ast.Name)}
+    # ``for a[i] in b`` binds neither ``a`` nor ``i``.
+    return {name for node in targets if (name := bound_name(node)) is not None}
+
+
+def comprehension_names(tree: ast.Module) -> set[ast.Name]:
+    """Return names that a comprehension binds to its own targets.
+
+    Parameters
+    ----------
+    tree : ast.Module
+        The module's syntax tree.
+
+    Returns
+    -------
+    set[ast.Name]
+        The uses with the comprehension's meaning, not the enclosing scope's.
+    """
+    return {
+        name
+        for scope in ast.walk(tree)
+        if isinstance(scope, _COMPREHENSIONS)
+        for name in _own_uses(scope)
+    }
+
+
+def _own_uses(scope: _Comprehension) -> set[ast.Name]:
+    """Return the uses of what one comprehension binds."""
+    bound = _inner_names(scope)
+    # The enclosing scope evaluates the first iterable.
+    inside = {*ast.walk(scope)} - {*ast.walk(scope.generators[0].iter)}
+    names = {node for node in inside if isinstance(node, ast.Name)}
+    return {name for name in names if name.id in bound}
+
+
+def declared_names(
+    nodes: cabc.Iterable[ast.AST], kinds: tuple[type[ast.Global | ast.Nonlocal], ...]
+) -> set[str]:
+    """Return the names that ``global`` or ``nonlocal`` statements list.
+
+    Parameters
+    ----------
+    nodes : cabc.Iterable[ast.AST]
+        The nodes to search.
+    kinds : tuple[type[ast.Global | ast.Nonlocal], ...]
+        The statements to look for.
+
+    Returns
+    -------
+    set[str]
+        The listed names.
+    """
+    return {name for node in nodes if isinstance(node, kinds) for name in node.names}
 
 
 def imported_names(node: ast.Import | ast.ImportFrom) -> list[str]:

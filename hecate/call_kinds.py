@@ -12,14 +12,14 @@ import dataclasses as dc
 import enum
 import typing as typ
 
-from .call_refs import ExternalRef, Scope
+from .call_decorators import decorator_names
+from .call_index import ClassInfo, FunctionInfo
+from .call_refs import Scope
 from .call_sites import Use
 from .scope_names import own_nodes
 
 if typ.TYPE_CHECKING:
-    import collections.abc as cabc
-
-    from .call_index import FunctionInfo
+    from .call_refs import Ref
     from .call_resolution import Resolver
     from .call_sites import Certainty
 
@@ -134,7 +134,8 @@ def kind_of(function: FunctionInfo, resolver: Resolver) -> FunctionKind:
     FunctionKind
         The kind, and whether the decorators keep it.
     """
-    names = set(_decorators(function, resolver))
+    scope = Scope(function.module, function.parent)
+    names = {*decorator_names(function.node, scope, resolver.resolve)}
     is_transparent = names <= _CONTEXT_DECORATORS.keys() | _TRANSPARENT_DECORATORS
     for name, kind in _CONTEXT_DECORATORS.items():
         if name in names:
@@ -147,15 +148,32 @@ def kind_of(function: FunctionInfo, resolver: Resolver) -> FunctionKind:
     return FunctionKind(kind, is_transparent)
 
 
-def _decorators(
-    function: FunctionInfo, resolver: Resolver
-) -> cabc.Iterator[str | None]:
-    """Yield each decorator's external name, or None for any other kind."""
-    scope = Scope(function.module, function.parent)
-    for decorator in function.node.decorator_list:
-        target = decorator.func if isinstance(decorator, ast.Call) else decorator
-        match resolver.resolve(target, scope):
-            case (ExternalRef(name=name),):
-                yield name
-            case _:
-                yield None
+def is_always_true(refs: tuple[Ref, ...], resolver: Resolver) -> bool:
+    """Return whether what a call gives certainly counts as true.
+
+    Parameters
+    ----------
+    refs : tuple[Ref, ...]
+        Each definition that the callee may be.
+    resolver : Resolver
+        The resolver that identifies decorators and methods.
+
+    Returns
+    -------
+    bool
+        ``True`` for a coroutine or a generator, and for an instance of a class
+        that defines no truth value of its own.
+    """
+    match refs:
+        case (FunctionInfo(owner=None) as function,):
+            found = kind_of(function, resolver)
+            return found.is_transparent and found.kind is not Kind.FUNCTION
+        case (ClassInfo() as cls,):
+            hierarchy = resolver.hierarchy
+            return hierarchy.keeps_instance(cls) and all(
+                hierarchy.supports(cls, name) is None
+                for name in ("__bool__", "__len__")
+            )
+        case _:
+            # A subclass can override a method with one of another kind.
+            return False

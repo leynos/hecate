@@ -178,8 +178,9 @@ comes from the policy's `unclassified_modules` mode through
 `unclassified_module_severity`: `warn` records a warning and `error` records an
 error, and either way the mode is one a configuration author opted into.
 `ArchitectureCheckResult` carries `unclassified_modules` beside `violations`,
-`ignored`, `coverage`, `warnings`, and `unmatched_ignores`, and `ok` treats an
-error-severity module finding exactly like an error-severity coverage entry.
+`ignored`, `coverage`, `warnings`, `unmatched_ignores`, `assertions`, and
+`obligations`, and `ok` treats an error-severity module finding exactly like an
+error-severity coverage entry.
 
 ### Ordered prefix validation
 
@@ -268,27 +269,52 @@ reads no files: `checker.py` builds the index and passes it in, and builds none
 when the configuration declares no obligation. The index parses each module
 again, because the import stages keep no syntax trees.
 
+`config_obligations.py` reads the configuration before any of this.
+`parse_obligations` checks each mode and obligation, resolves the mode names an
+obligation lists, and applies the defaults, such as a `max_depth` of 50. It
+raises `ConfigError` for anything malformed. Obligation findings always use the
+identifier `HEC004`, so `parse_obligations` also rejects a policy that declares
+obligations and sets `default_rule_id = "HEC004"`. The two kinds of finding
+would otherwise look alike, as with `HEC002`.
+
 `call_index.py` records every definition, and `call_stores.py` finds the
 attribute assignments that could hide a method, which `call_hiding.py` compares
 with each class. Then `call_resolution.py` follows a called expression to one
 of them, with help from `call_locals.py` for the names a function binds and
 `call_hierarchy.py` for the bases of a class, which uses `call_order.py` to put
 them in order and `call_allocation.py` to tell whether `__init__` runs.
-`scope_names.py` lists what one scope binds and which bindings depend on a
-branch. `call_flow.py` walks a function in statement order, `call_iteration.py`
-walks comprehensions and `yield` expressions, `call_contexts.py` walks its
-`with` statements and `call_expressions.py` its expressions, and together they
-yield a `CallSite` for each reachable use. `call_returns.py` finds the helpers
-that never return, so that nothing after a call to one counts. `call_kinds.py`
-says which use runs a function's body, and `call_protocols.py` which special
-methods a use of a class calls. `call_results.py` decides whether what a
-function returns suits an `await`, a `with` or an iteration, because Python
-raises there otherwise. `call_graph.py` combines them to list the bodies that
-each site runs. `call_syntax.py` picks out the parts of a call or a definition
-that Python evaluates, and `known_callables.py` holds the tables of standard
-functions that run or iterate an argument. `call_recording.py` turns each
-resolved callee into sites, and `settled_names.py` tracks which local bindings
-must have run before a use.
+`call_decorators.py` names decorators and tells whether one, or a metaclass,
+may put something else in a definition's place. `scope_names.py` lists what one
+scope binds and which bindings depend on a branch. `call_flow.py` walks a
+function in statement order, `call_iteration.py` walks comprehensions and
+`yield` expressions, `call_contexts.py` walks its `with` statements and
+`call_expressions.py` its expressions, and together they yield a `CallSite` for
+each reachable use. `call_returns.py` finds the helpers that never return, so
+that nothing after a call to one counts. `call_kinds.py` says which use runs a
+function's body, and `call_protocols.py` which special methods a use of a class
+calls. `call_results.py` decides whether what a function returns suits an
+`await`, a `with` or an iteration, because Python raises there otherwise.
+`call_graph.py` combines them to list the bodies that each site runs.
+`call_syntax.py` picks out the parts of a call or a definition that Python
+evaluates, and `known_callables.py` holds the tables of standard functions that
+run or iterate an argument. `call_recording.py` turns each resolved callee into
+sites, and `settled_names.py` tracks which local bindings must have run before
+a use.
+
+These modules share a few types. `call_refs.py` defines `Ref`, which is what an
+expression turns out to name, `Scope`, which says where the expression appears,
+and `Resolve`, the type of the function that leads from one to the other.
+`call_sites.py` defines `CallSite`, one use of a callee. Its `Use` says what
+the code does with the callee, and `Reach` how surely control gets to a point.
+`Outcome` says how surely a body returns, raises or yields. In `bound_names.py`,
+`bound_name` gives the name that one syntax-tree node binds.
+
+`call_conditions.py` applies a mode. `normalize` gives a condition one form, so
+that `x is not None` matches an assumption about `x is None`. `evaluate` then
+returns `True` or `False` if the assumptions or constants settle a test, and
+`None` otherwise, which leaves both branches reachable. `typing_guards` adds
+the assumption that `TYPE_CHECKING` is false, under whatever name a function
+knows it.
 
 Keep one rule when extending these modules: a site is certain only if the
 source leaves no other possibility. Return `Opaque` for anything else.

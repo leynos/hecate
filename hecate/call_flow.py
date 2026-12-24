@@ -15,9 +15,9 @@ from .call_conditions import evaluate, has_items, matches
 from .call_contexts import ContextWalker
 from .call_index import FunctionInfo
 from .call_sites import CallSite, Outcome, Reach, Use
-from .call_syntax import annotation_parts, computed_parts, defaults
+from .call_syntax import annotation_parts, computed_parts
 from .obligations import Branch
-from .scope_names import imported_names, plain_assignment
+from .scope_names import header_parts, imported_names, plain_assignment
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -98,6 +98,8 @@ class FlowWalker(ContextWalker):
             return
         if isinstance(value, ast.Attribute):
             self._receiver(value)
+        elif self._is_bound(value):
+            return
         self._may_raise()
 
     def _assign(self, node: ast.Assign | ast.AnnAssign) -> None:
@@ -256,7 +258,7 @@ class FlowWalker(ContextWalker):
     def _define(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         """Evaluate decorators and defaults, but not the nested body."""
         # Whether annotations run depends on the Python version.
-        self._each([*node.decorator_list, *defaults(node.args)])
+        self._each(header_parts(node))
         with self._deferred():
             self._each(annotation_parts(node))
         self._names.bind(node.name)

@@ -12,6 +12,7 @@ import ast
 import builtins
 import typing as typ
 
+from .call_decorators import replaces_function
 from .call_hierarchy import ClassHierarchy
 from .call_index import (
     CallIndex,
@@ -66,7 +67,7 @@ class Resolver:
         self.index = index
         self._origins = origins
         self.hierarchy = ClassHierarchy(index, self.resolve)
-        self._local_names = LocalNames(index, self._imported)
+        self._local_names = LocalNames(index, self._imported, self.resolve)
         self._active: set[int | tuple[str, str]] = set()
 
     def lookup(self, qualified: str) -> FunctionInfo | ClassInfo | None:
@@ -132,7 +133,8 @@ class Resolver:
             return (ExternalRef("literal"),)
         match expression:
             case ast.Name(id=name):
-                return self._name(name, scope)
+                is_shadowed = expression in self.index.shadowed
+                return (Opaque(),) if is_shadowed else self._name(name, scope)
             case ast.Attribute(value=value, attr=attr):
                 return tuple(
                     found
@@ -143,12 +145,15 @@ class Resolver:
                 refs = self.resolve(func, scope)
                 if arguments and refs == PARTIAL:
                     return self.resolve(arguments[0], scope)
-                return tuple(
-                    InstanceRef(ref) if isinstance(ref, ClassInfo) else Opaque()
-                    for ref in refs
-                )
+                return tuple(map(self._result, refs))
             case _:
                 return (Opaque(),)
+
+    def _result(self, callee: Ref) -> Ref:
+        """Return what calling something gives, if that is surely an instance."""
+        if isinstance(callee, ClassInfo) and self.hierarchy.keeps_instance(callee):
+            return InstanceRef(callee)
+        return Opaque()
 
     def _name(self, name: str, scope: Scope) -> tuple[Ref, ...]:
         """Resolve a bare name through its enclosing functions, then the module."""
@@ -202,11 +207,20 @@ class Resolver:
 
     def _definition(self, module: str, qualified: str) -> tuple[Ref, ...]:
         """Return the function, class or alias a module defines."""
-        found = self.index.functions.get(qualified) or self.index.classes.get(qualified)
-        if found is not None:
-            return (found,)
+        function = self.index.functions.get(qualified)
+        if function is not None:
+            return (function, *self._substitute(function))
+        cls = self.index.classes.get(qualified)
+        if cls is not None:
+            return (cls,)
         alias = self.index.aliases.get(qualified)
         return (Opaque(),) if alias is None else self.resolve(alias, Scope(module))
+
+    def _substitute(self, function: FunctionInfo) -> tuple[Ref, ...]:
+        """Return what a decorator may have put in a function's place."""
+        scope = Scope(function.module, function.parent)
+        is_replaced = replaces_function(function.node, scope, self.resolve)
+        return (Opaque(),) if is_replaced else ()
 
     def _imported(self, origin: str, symbol: str | None) -> tuple[Ref, ...]:
         """Return what an import statement binds."""
@@ -229,7 +243,7 @@ class Resolver:
                 if method is None:
                     return (Opaque(attr),)
                 doubt = () if method.is_settled else (Opaque(attr),)
-                return (method.function, *doubt)
+                return (method.function, *(self._substitute(method.function) or doubt))
             case _:
                 return (Opaque(attr),)
 

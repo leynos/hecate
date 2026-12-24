@@ -129,7 +129,9 @@ class Results:
         """Return how surely an instance has a method that gives what is needed."""
         hierarchy = self._resolver.hierarchy
         found = min(self._supported(cls, site.use), self._awaited(cls, site, trail))
-        return found if hierarchy.keeps_instance(cls) else max(Reach.DOUBTFUL, found)
+        # What the call gives instead of an instance could suit the use, or not.
+        is_known = site.use not in _DEMANDING_USES or hierarchy.keeps_instance(cls)
+        return found if is_known else Reach.DOUBTFUL
 
     def _supported(self, cls: ClassInfo, use: Use) -> Reach:
         """Return how surely a class has one of the methods that a use calls."""

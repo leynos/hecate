@@ -11,10 +11,9 @@ from hecate.call_syntax import (
     annotation_parts,
     argument_uses,
     computed_parts,
-    defaults,
 )
 from hecate.known_callables import first_argument_use
-from hecate.scope_names import returned_values
+from hecate.scope_names import defaults, returned_values
 
 
 def _expression(source: str) -> ast.expr:
@@ -38,6 +37,22 @@ def _expression(source: str) -> ast.expr:
 def test_known_callable_decides_the_use(name: str, use: Use, expected: Use) -> None:
     """Some functions run their argument only when their own result is awaited."""
     assert first_argument_use({name}, use) is expected, (name, use)
+
+
+@pytest.mark.parametrize(
+    ("names", "use"),
+    [
+        ({"asyncio.run", "asyncio.gather"}, Use.CALL),
+        ({"asyncio.create_task", "asyncio.wait_for"}, Use.AWAIT),
+        ({"builtins.list", "builtins.print"}, Use.CALL),
+        (set(), Use.CALL),
+    ],
+)
+def test_callables_that_disagree_only_receive_the_argument(
+    names: set[str], use: Use
+) -> None:
+    """The answer cannot depend on which name comes first."""
+    assert first_argument_use(names, use) is Use.FORWARD, (names, use)
 
 
 @pytest.mark.parametrize(

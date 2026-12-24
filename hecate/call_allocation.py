@@ -11,7 +11,14 @@ import collections
 import typing as typ
 
 from .call_refs import ExternalRef, Ref, Scope
-from .scope_names import own_nodes, parameters, returned_values, scope_bindings
+from .scope_names import (
+    branch_names,
+    declared_names,
+    own_nodes,
+    parameters,
+    returned_values,
+    scope_bindings,
+)
 
 if typ.TYPE_CHECKING:
     from .call_index import FunctionInfo
@@ -57,10 +64,15 @@ def _names_of_new_instances(allocator: FunctionInfo, resolve: Resolve) -> set[st
     """Return the local names that hold a new instance and nothing else."""
     bindings = list(scope_bindings(allocator.node.body))
     count = collections.Counter(name for name, _ in bindings)
+    # Before its assignment runs, a parameter holds an argument.
+    others = {node.arg for node in parameters(allocator.node.args)}
+    others |= {*branch_names(allocator.node.body), *_shared_names(allocator)}
     return {
         name
         for name, value in bindings
-        if count[name] == 1 and _is_new(value, allocator, resolve)
+        if count[name] == 1
+        and name not in others
+        and _is_new(value, allocator, resolve)
     }
 
 
@@ -85,7 +97,13 @@ def _class_name(allocator: FunctionInfo) -> str | None:
     """Return the parameter that holds the class, if nothing rebinds it."""
     first = next(iter(parameters(allocator.node.args)), None)
     bound = {name for name, _ in scope_bindings(allocator.node.body)}
+    bound |= _shared_names(allocator)
     return None if first is None or first.arg in bound else first.arg
+
+
+def _shared_names(allocator: FunctionInfo) -> set[str]:
+    """Return the names that code outside the allocator's own body can rebind."""
+    return declared_names(ast.walk(allocator.node), (ast.Global, ast.Nonlocal))
 
 
 def _is_builtin(ref: Ref) -> bool:

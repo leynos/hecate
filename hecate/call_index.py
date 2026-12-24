@@ -12,7 +12,13 @@ import dataclasses as dc
 import typing as typ
 
 from .call_stores import Source, Store, attribute_stores, method_sources
-from .scope_names import branch_names, own_nodes, scope_bindings, statement_names
+from .scope_names import (
+    branch_names,
+    comprehension_names,
+    own_nodes,
+    scope_bindings,
+    statement_names,
+)
 from .source import parse_source
 
 if typ.TYPE_CHECKING:
@@ -114,6 +120,8 @@ class CallIndex:
         The places that read each attribute name.
     scopes : dict[ast.expr, FunctionInfo]
         The function that evaluates each expression inside one.
+    shadowed : set[ast.Name]
+        The names that a comprehension binds for itself.
     rebound : set[str]
         Module names whose value depends on control flow or on a call.
     conditional : set[str]
@@ -129,6 +137,7 @@ class CallIndex:
     stores: dict[str, set[Store]] = dc.field(default_factory=dict)
     sources: dict[str, list[Source]] = dc.field(default_factory=dict)
     scopes: dict[ast.expr, FunctionInfo] = dc.field(default_factory=dict)
+    shadowed: set[ast.Name] = dc.field(default_factory=set)
     rebound: set[str] = dc.field(default_factory=set)
     conditional: set[str] = dc.field(default_factory=set)
 
@@ -179,6 +188,7 @@ def _index_module(index: CallIndex, source: DiscoveredModule) -> None:
     tree = parse_source(source.source_path)
     _index_body(index, tree.body, _Container(source.module, source))
     _index_module_names(index, tree, source.module)
+    index.shadowed.update(comprehension_names(tree))
     for store in attribute_stores(tree):
         index.stores.setdefault(store.name, set()).add(store)
         index.fields.add(store.name)
@@ -206,12 +216,11 @@ def _index_module_names(index: CallIndex, tree: ast.Module, module: str) -> None
 
 
 def _class_fields(body: list[ast.stmt]) -> cabc.Iterator[str]:
-    """Yield the names a class body declares or assigns directly."""
-    for node in body:
-        targets = node.targets if isinstance(node, ast.Assign) else []
-        if isinstance(node, ast.AnnAssign):
-            targets = [node.target]
-        yield from (target.id for target in targets if isinstance(target, ast.Name))
+    """Yield the names a class body declares, or binds other than by ``def``."""
+    yield from (name for name, _ in scope_bindings(body, functions=False))
+    for node in own_nodes(body):
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            yield node.target.id
 
 
 def _index_body(

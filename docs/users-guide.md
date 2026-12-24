@@ -394,9 +394,15 @@ applies to a `match` pattern that the source does not decide.
   assigned attribute may supply or hide one, both the entry and the code inside
   the statement are `unknown`. Hecate assumes that a manager it cannot identify
   works.
-- `__new__` and then `__init__` when a class is called. `__init__` counts only
-  if `__new__` visibly returns a new instance. A special method that an
-  assignment or a branch may replace is `unknown`.
+- `__new__` and then `__init__` when a class is called. `__init__`, and any
+  method called on the result, counts only if `__new__` visibly returns a new
+  instance. A special method that an assignment or a branch may replace is
+  `unknown`.
+- Class decorators and metaclasses. A class keeps its methods under
+  `dataclass`, `total_ordering`, `enum.unique`, `typing.final` and
+  `runtime_checkable`. Any other decorator, or a scanned metaclass, may replace
+  the class, so uses of it and of its subclasses are `unknown`. So is a call to
+  a function with a scanned decorator, which may return another function.
 - Assigned attributes. `worker.start = quiet` may hide any method called
   `start`, so calls to one become `unknown`. So may `del`, `setattr()`,
   `delattr()`, their special methods and an item of `__dict__` or `vars()`, if
@@ -428,16 +434,19 @@ applies to a `match` pattern that the source does not decide.
   loop is unreachable. So is code after a call to a scanned function that never
   returns, unless it is a method that a subclass could override.
 - Exceptions, on the assumption that any operation may raise any of them, even
-  reading a global name. Constants, local names and calls to scanned functions
-  that can only loop for ever are exempt. An `except` block, and the code after
-  `contextlib.suppress()`, count as reachable when something before them can
-  raise. Hecate does not judge which exceptions a handler catches.
+  reading a global name. Constants, local names that certainly have a value and
+  calls to scanned functions that can only loop for ever are exempt. An
+  `except` block, and the code after `contextlib.suppress()`, count as
+  reachable when something before them can raise. Hecate does not judge which
+  exceptions a handler catches.
 - Loops over a literal. The body is unreachable for an empty one, and runs at
   least once for one that holds an item. Any other iterable may be empty.
 - `finally` blocks, which run when anything can leave the code before them. An
   endless loop that nothing interrupts never reaches its `finally`.
 - Short-circuit evaluation. A mode's assumptions apply inside `and`, `or` and
-  each link of a chained comparison.
+  each link of a chained comparison. A coroutine is always true, so
+  `await (first() and second())` awaits only `second()`, and `or` in its place
+  only `first()`.
 
 An obligation becomes `unknown` when the only remaining route is through a
 parameter, a registry lookup, a field that holds a callable, a returned context

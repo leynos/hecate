@@ -48,6 +48,7 @@ class SiteRecorder:
         self._is_certain = True
         self.reach = Reach.YES
         self.sites: list[CallSite] = []
+        self._texts: dict[ast.expr, str] = {}
 
     @contextlib.contextmanager
     def branch(self, branch: Branch) -> cabc.Iterator[None]:
@@ -171,7 +172,6 @@ class SiteRecorder:
         """
         if self.reach is Reach.NO:
             return
-        shown = node.func if isinstance(node, ast.Call) else node
         self.sites.append(
             CallSite(
                 callee=callee,
@@ -179,9 +179,16 @@ class SiteRecorder:
                 line=node.lineno,
                 is_certain=self._is_certain and self.reach is Reach.YES,
                 branches=self._branches,
-                expression=ast.unparse(shown),
+                expression=self._text(node),
             )
         )
+
+    def _text(self, node: ast.expr) -> str:
+        """Return the source of a callee, however many sites it adds."""
+        if node not in self._texts:
+            shown = node.func if isinstance(node, ast.Call) else node
+            self._texts[node] = ast.unparse(shown)
+        return self._texts[node]
 
     def leave(self, entered: CallSite, *, is_settled: bool) -> CallSite | None:
         """Add the use that runs the rest of a callee, if control gets there.

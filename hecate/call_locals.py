@@ -12,14 +12,16 @@ import itertools
 import typing as typ
 
 from .bound_names import bound_name
-from .call_refs import InstanceRef, Opaque, Ref
+from .call_decorators import decorator_names
+from .call_refs import InstanceRef, Opaque, Ref, Scope
 from .imports import resolve_import_from
-from .scope_names import own_nodes, parameters, plain_assignment
+from .scope_names import declared_names, own_nodes, parameters, plain_assignment
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
     from .call_index import CallIndex, FunctionInfo
+    from .call_refs import Resolve
 
 type Local = Ref | ast.expr
 """What one local name holds: a known reference, or the expression bound to it."""
@@ -34,16 +36,20 @@ class LocalNames:
         Every definition in the scanned packages.
     imported : cabc.Callable[[str, str | None], tuple[Ref, ...]]
         Follows an imported module, and the symbol taken from it if any.
+    resolve : Resolve
+        Follows a decorator to what it names.
     """
 
     def __init__(
         self,
         index: CallIndex,
         imported: cabc.Callable[[str, str | None], tuple[Ref, ...]],
+        resolve: Resolve,
     ) -> None:
         """Start with no function indexed."""
         self._index = index
         self._imported = imported
+        self._resolve = resolve
         self._known: dict[FunctionInfo, dict[str, Local]] = {}
         self._globals: dict[FunctionInfo, set[str]] = {}
 
@@ -81,15 +87,15 @@ class LocalNames:
         """
         if function not in self._globals:
             nodes = own_nodes(function.node.body)
-            self._globals[function] = _names_declared(nodes, (ast.Global,))
+            self._globals[function] = declared_names(nodes, (ast.Global,))
         return name in self._globals[function]
 
     def _bind(self, function: FunctionInfo) -> dict[str, Local]:
         """Index parameters and every binding in a function's own scope."""
         nodes = list(own_nodes(function.node.body))
-        outer = _names_declared(nodes, (ast.Global, ast.Nonlocal))
+        outer = declared_names(nodes, (ast.Global, ast.Nonlocal))
         # A nested function that declares a name nonlocal can rebind it at any time.
-        shared = _names_declared(ast.walk(function.node), (ast.Nonlocal,))
+        shared = declared_names(ast.walk(function.node), (ast.Nonlocal,))
         bound: dict[str, Local] = {}
         for name, value in itertools.chain(
             self._parameters(function), self._bindings(function, nodes)
@@ -110,14 +116,11 @@ class LocalNames:
         if function.owner is None:
             return None
         cls = self._index.classes[function.owner]
-        decorators = {
-            node.id
-            for node in function.node.decorator_list
-            if isinstance(node, ast.Name)
-        }
-        if "staticmethod" in decorators:
+        scope = Scope(function.module, function.parent)
+        decorators = {*decorator_names(function.node, scope, self._resolve)}
+        if "builtins.staticmethod" in decorators:
             return None
-        return cls if "classmethod" in decorators else InstanceRef(cls)
+        return cls if "builtins.classmethod" in decorators else InstanceRef(cls)
 
     def _bindings(
         self, function: FunctionInfo, nodes: list[ast.AST]
@@ -127,6 +130,13 @@ class LocalNames:
         for target, value in assignments:
             yield target.id, value
         followed = {id(target) for target, _ in assignments}
+        # A comprehension keeps its targets to itself.
+        followed |= {
+            id(inner)
+            for node in nodes
+            if isinstance(node, ast.comprehension)
+            for inner in ast.walk(node.target)
+        }
         for node in nodes:
             if id(node) not in followed:
                 yield from self._binding(node, function)
@@ -175,10 +185,3 @@ class LocalNames:
 def _only(refs: tuple[Ref, ...]) -> Ref:
     """Return the sole reference, or Opaque when a branch decides between them."""
     return refs[0] if len(refs) == 1 else Opaque()
-
-
-def _names_declared(
-    nodes: cabc.Iterable[ast.AST], kinds: tuple[type[ast.Global | ast.Nonlocal], ...]
-) -> set[str]:
-    """Return the names that ``global`` or ``nonlocal`` statements list."""
-    return {name for node in nodes if isinstance(node, kinds) for name in node.names}

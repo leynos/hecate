@@ -175,10 +175,6 @@ _CONSTRUCTORS = {
         "def __new__(cls): return int.__new__(int)\ndef __init__(self): target()",
         "unknown",
     ),
-    "allocator-makes-a-built-in-subclass": (
-        "def __new__(cls): return str.__new__(cls)\ndef __init__(self): target()",
-        "evidenced",
-    ),
     "allocator-rebinds-its-class": (
         (
             "def __new__(cls):\n    cls = int\n    return object.__new__(cls)\n"
@@ -258,6 +254,15 @@ def test_construction_runs_both_methods_in_turn(
     body = textwrap.indent(methods, "    ")
     source = f"class Service:\n{body}\ndef run(x):\n    Service()\n"
     assert call_outcome(tmp_path, source) == expected, source
+
+
+def test_built_in_allocator_makes_a_subclass_instance(tmp_path: Path) -> None:
+    """``str.__new__`` accepts only a subclass of ``str``."""
+    source = (
+        "class Service(str):\n    def __new__(cls): return str.__new__(cls)\n"
+        "    def __init__(self): target()\ndef run(x):\n    Service()\n"
+    )
+    assert call_outcome(tmp_path, source) == "evidenced", source
 
 
 def test_delegating_allocator_depends_on_the_next_one(tmp_path: Path) -> None:

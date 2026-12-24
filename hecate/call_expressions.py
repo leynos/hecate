@@ -13,13 +13,14 @@ import typing as typ
 
 from .call_conditions import evaluate, links, typing_guards
 from .call_index import ClassInfo, FunctionInfo
+from .call_kinds import is_always_true
 from .call_recording import SiteRecorder
 from .call_refs import ExternalRef, InstanceRef, Scope
 from .call_sites import ANY_OUTCOME, EXIT_USES, Reach, Use
-from .call_syntax import argument_uses, defaults
+from .call_syntax import argument_uses
 from .known_callables import EXITS
 from .obligations import Branch
-from .scope_names import own_nodes
+from .scope_names import defaults, own_nodes
 from .settled_names import SettledNames
 
 if typ.TYPE_CHECKING:
@@ -154,14 +155,17 @@ class ExpressionWalker:
         refs = self._resolver.resolve(node.func, self._scope)
         names = {ref.name for ref in refs if isinstance(ref, ExternalRef)}
         self._receiver(node.func)
+        is_settled = self._names.covers(node.func)
+        if len(refs) != 1 or not is_settled:
+            # Something else may take the arguments, and only pass them on.
+            names.add("")
         for argument, argument_use in argument_uses(node, names, use):
             begun = self._enter(argument, argument_use)
             if argument_use is Use.ITERATE:
                 self._finish(begun)
-        self._use(refs, use, node, is_settled=self._names.covers(node.func))
+        self._use(refs, use, node, is_settled=is_settled)
         if names & EXITS:
-            is_exit = len(refs) == 1 and self._names.covers(node.func)
-            self._limit(Reach.NO if is_exit else Reach.DOUBTFUL)
+            self._limit(Reach.DOUBTFUL if names - EXITS else Reach.NO)
 
     def _use(
         self, refs: tuple[Ref, ...], use: Use, node: ast.expr, *, is_settled: bool
@@ -205,30 +209,61 @@ class ExpressionWalker:
 
     def _connective(self, node: ast.BoolOp, use: Use) -> None:
         """Walk operands until one that is known to stop evaluation."""
-        steps = zip(node.values, node.values, strict=True)
-        self._sequence(steps, use, stops=isinstance(node.op, ast.Or))
+        stops = isinstance(node.op, ast.Or)
+        *left, last = node.values
+        steps = [(each, each, self._left_use(each, use, stops=stops)) for each in left]
+        self._sequence([*steps, (last, last, use)], stops=stops)
+
+    def _left_use(self, operand: ast.expr, use: Use, *, stops: bool) -> Use:
+        """Return the use of an operand that others follow."""
+        # It is the result only if its truth ends the evaluation.
+        if use is Use.CALL:
+            return use
+        truth = self._truth(operand)
+        if truth is None:
+            return Use.FORWARD
+        return use if truth is stops else Use.CALL
+
+    def _truth(self, test: ast.expr) -> bool | None:
+        """Return the truth of an operand, if anything settles it."""
+        if isinstance(test, ast.BoolOp):
+            found = {self._truth(operand) for operand in test.values}
+            stops = isinstance(test.op, ast.Or)
+            if stops in found or None not in found:
+                return stops if stops in found else not stops
+        elif self._is_true_result(test):
+            return True
+        return evaluate(test, self._assumed)
+
+    def _is_true_result(self, value: ast.expr) -> bool:
+        """Return whether a value comes from one call that gives a true one."""
+        call, scope = self._held_call(value) or (value, self._scope)
+        if not isinstance(call, ast.Call) or not self._names.covers(value):
+            return False
+        refs = self._resolver.resolve(call.func, scope)
+        return is_always_true(refs, self._resolver)
 
     def _compare(self, node: ast.Compare, _use: Use) -> None:
         """Walk operands, which a chain skips after a false comparison."""
         self._expression(node.left, Use.FORWARD)
-        steps = zip(node.comparators, links(node), strict=True)
-        self._sequence(steps, Use.FORWARD, stops=False)
+        pairs = zip(node.comparators, links(node), strict=True)
+        self._sequence([(*pair, Use.FORWARD) for pair in pairs], stops=False)
         if not all(isinstance(operator, ast.Is | ast.IsNot) for operator in node.ops):
             self._may_raise()
 
     def _sequence(
-        self, steps: cabc.Iterable[tuple[ast.expr, ast.expr]], use: Use, *, stops: bool
+        self, steps: cabc.Iterable[tuple[ast.expr, ast.expr, Use]], *, stops: bool
     ) -> None:
         """Walk operands, each with the test that decides whether to go on."""
         # Evaluation ends at the first test whose truth is ``stops``.
         is_settled = True
         with contextlib.ExitStack() as conditions:
-            for operand, test in steps:
+            for operand, test, use in steps:
                 exits = [] if is_settled else [self._recorder.reach]
                 with self._path(exits, is_settled=is_settled):
                     self._expression(operand, use)
                 self._join(exits)
-                truth = evaluate(test, self._assumed)
+                truth = self._truth(test)
                 if truth is stops:
                     return
                 if truth is None:
@@ -259,6 +294,7 @@ class ExpressionWalker:
         if isinstance(node, ast.Attribute):
             self._receiver(node)
         elif not isinstance(node.ctx, ast.Load):
+            self._names.assign(node.id)
             return
         held = self._held_call(node)
         if held is not None:
@@ -266,7 +302,7 @@ class ExpressionWalker:
             refs = self._resolver.resolve(call.func, scope)
             self._use(refs, use, node, is_settled=self._names.covers(node))
             return
-        if isinstance(node, ast.Attribute) or not self._is_local(node.id):
+        if isinstance(node, ast.Attribute) or not self._is_bound(node):
             self._may_raise()
         self._mention(node, use)
 
@@ -279,9 +315,9 @@ class ExpressionWalker:
                 elif isinstance(ref, InstanceRef) and use in EXIT_USES:
                     self._recorder.append(ref.cls, use, node)
 
-    def _is_local(self, name: str) -> bool:
-        """Return whether a function binds the name itself."""
-        return name in self._resolver.locals(self._function)
+    def _is_bound(self, node: ast.Name) -> bool:
+        """Return whether a name certainly has some value here."""
+        return node in self._resolver.index.shadowed or self._names.is_bound(node.id)
 
     def _holds(self, target: ast.Name, value: ast.expr) -> bool:
         """Return whether every use of a name leads back to one call."""
@@ -292,7 +328,8 @@ class ExpressionWalker:
 
     def _held_call(self, node: ast.expr) -> tuple[ast.Call, Scope] | None:
         """Return the call whose result a name holds, and where it was made."""
-        if not isinstance(node, ast.Name):
+        index = self._resolver.index
+        if not isinstance(node, ast.Name) or node in index.shadowed:
             return None
         match self._resolver.binding(node.id, self._function):
             case (function, ast.Call() as call):

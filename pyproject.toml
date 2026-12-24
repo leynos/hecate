@@ -536,6 +536,11 @@ full_name = [
 reason = "hecate.call_protocols.Protocols calls these methods through the resolver's hierarchy attribute for each use that constructs or enters a class."
 
 [[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = ["hecate.call_hierarchy.ClassHierarchy.is_replaced"]
+reason = "hecate.call_recording.SiteRecorder._append_replaced calls this method through the resolver's hierarchy attribute for each special method."
+
+[[tool.skylos.dead_code.entrypoints]]
 type = "function"
 full_name = ["hecate.call_hierarchy._is_plain"]
 reason = "hecate.call_hierarchy.ClassHierarchy.supports calls this function for each class in the resolution order."

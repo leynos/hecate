@@ -46,13 +46,17 @@ def first_argument_use(names: set[str], use: Use) -> Use:
     Returns
     -------
     Use
-        The use of the first argument.
+        The use of the first argument, which is only passed on if the names
+        disagree.
     """
-    if names & _CONSUMERS:
+    uses = {_use_by(name, use) for name in names}
+    return uses.pop() if len(uses) == 1 else Use.FORWARD
+
+
+def _use_by(name: str, use: Use) -> Use:
+    """Return what one external function does with its first argument."""
+    if name in _CONSUMERS:
         return Use.ITERATE
-    for name in names:
-        if use in {Use.AWAIT, Use.SCHEDULE} and name in _AWAITED_RUNNERS:
-            return use
-        if name in _RUNNERS:
-            return _RUNNERS[name]
-    return Use.FORWARD
+    if use in {Use.AWAIT, Use.SCHEDULE} and name in _AWAITED_RUNNERS:
+        return use
+    return _RUNNERS.get(name, Use.FORWARD)
