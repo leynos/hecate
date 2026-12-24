@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses as dc
 
 from .assertions import AssertionResult, evaluate_assertions
+from .call_index import build_call_index
 from .classification import CheckContext, Edge, classify_origin
 from .config import HecateConfig
 from .diagnostics import (
@@ -17,13 +18,14 @@ from .diagnostics import (
 from .expansion import expand_statement
 from .imports import (
     DiscoveredModule,
+    Discovery,
     collect_import_statements,
     discover_modules,
 )
 from .module_coverage import collect_unclassified_modules
 from .namespaces import analyse_namespaces
 from .obligations import ObligationResult
-from .origins import build_origin_index
+from .origins import OriginIndex, build_origin_index
 from .policy import ArchitecturePolicy
 from .policy_keys import PolicyKeys
 from .wiring import evaluate_obligations
@@ -114,10 +116,29 @@ def check_architecture(config: HecateConfig) -> ArchitectureCheckResult:
         assertions=evaluate_assertions(
             config.assertions, policy=config.policy, origins=ctx.origins
         ),
-        obligations=evaluate_obligations(config.obligations, discoveries, ctx.origins),
+        obligations=_check_obligations(config, discoveries, ctx.origins),
         config_path=str(config.source_path or ""),
         policy_keys=config.policy_keys,
     )
+
+
+def _check_obligations(
+    config: HecateConfig, discoveries: tuple[Discovery, ...], origins: OriginIndex
+) -> tuple[ObligationResult, ...]:
+    """Index every definition and evaluate the obligations, if there are any.
+
+    The index parses each module again, because the import stages keep no
+    syntax trees. A project without obligations does not pay for that.
+
+    Raises
+    ------
+    SourceError
+        If a module can no longer be read or parsed.
+    """
+    if not config.obligations:
+        return ()
+    index = build_call_index(discoveries)
+    return evaluate_obligations(config.obligations, index, origins)
 
 
 def _collect_package_edges(

@@ -51,7 +51,7 @@ def test_project_without_obligations_is_unchanged(
         """Fail if the analysis starts."""
         pytest.fail("The call index must not be built.")
 
-    monkeypatch.setattr("hecate.wiring.build_call_index", refuse)
+    monkeypatch.setattr("hecate.checker.build_call_index", refuse)
     write_app(tmp_path)
     status, report = run_obligations(tmp_path, capsys, MODES, "--format", "json")
     assert status == 0, report

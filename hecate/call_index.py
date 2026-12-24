@@ -157,6 +157,11 @@ def build_call_index(discoveries: tuple[Discovery, ...]) -> CallIndex:
     -------
     CallIndex
         The index of every definition.
+
+    Raises
+    ------
+    SourceError
+        If a module cannot be read or parsed.
     """
     index = CallIndex()
     seen: set[str] = set()

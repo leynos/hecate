@@ -87,11 +87,11 @@ modules at the top.
 
 _Table 2: Module responsibilities and internal dependencies._
 
-`checker.py` imports `assertions`, `classification`, `config`, `diagnostics`,
-`expansion`, `imports`, `module_coverage`, `namespaces`, `obligations`,
-`origins`, `policy`, and `wiring`. The table names only `classification`,
-because that is the edge-classification entry point; the rest are the stages
-the orchestration sequences.
+`checker.py` imports `assertions`, `call_index`, `classification`, `config`,
+`diagnostics`, `expansion`, `imports`, `module_coverage`, `namespaces`,
+`obligations`, `origins`, `policy`, and `wiring`. The table names only
+`classification`, because that is the edge-classification entry point; the rest
+are the stages the orchestration sequences.
 
 Several modules are leaves at runtime. Two are so by design: `module_scope.py`
 answers a question about the syntax tree, and `source.py` owns the only

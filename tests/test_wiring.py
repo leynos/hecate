@@ -39,7 +39,7 @@ def _mode(name: str, expression: str, *, value: bool, on: str = "app.run") -> Mo
 def _findings(root: Path, obligation: Obligation) -> list[tuple[str | None, str]]:
     """Return the mode and the outcome of each result for one obligation."""
     program = analyse(root, _SOURCE)
-    results = evaluate_obligations((obligation,), program.discoveries, program.origins)
+    results = evaluate_obligations((obligation,), program.index, program.origins)
     return [(result.mode, result.finding.outcome.value) for result in results]
 
 
@@ -70,9 +70,7 @@ def test_name_that_matches_nothing_is_unmatched(
 ) -> None:
     """Each stale name has its own explanation."""
     program = analyse(tmp_path, _SOURCE)
-    (result,) = evaluate_obligations(
-        (obligation,), program.discoveries, program.origins
-    )
+    (result,) = evaluate_obligations((obligation,), program.index, program.origins)
     found = (result.finding.outcome.value, result.finding.detail)
     assert found == ("unmatched", detail), result
 
@@ -96,7 +94,7 @@ def test_no_mode_gives_one_result(tmp_path: Path) -> None:
 def test_no_obligation_gives_nothing(tmp_path: Path) -> None:
     """A project that declares none gets no result."""
     program = analyse(tmp_path, _SOURCE)
-    assert not evaluate_obligations((), program.discoveries, program.origins), (
+    assert not evaluate_obligations((), program.index, program.origins), (
         "no obligation, no result"
     )
 

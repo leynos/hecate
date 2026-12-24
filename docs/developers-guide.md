@@ -264,13 +264,16 @@ and of several origins.
 ### Production obligations
 
 `wiring.py` decides each obligation from the searches in `path_search.py`. It
-returns before parsing anything when the configuration declares no obligation.
-Otherwise `call_index.py` records every definition, and `call_stores.py` finds
-the attribute assignments that could hide a method, which `call_hiding.py`
-compares with each class. Then `call_resolution.py` follows a called expression
-to one of them, with help from `call_locals.py` for the names a function binds
-and `call_hierarchy.py` for the bases of a class, which uses `call_order.py` to
-put them in order and `call_allocation.py` to tell whether `__init__` runs.
+reads no files: `checker.py` builds the index and passes it in, and builds none
+when the configuration declares no obligation. The index parses each module
+again, because the import stages keep no syntax trees.
+
+`call_index.py` records every definition, and `call_stores.py` finds the
+attribute assignments that could hide a method, which `call_hiding.py` compares
+with each class. Then `call_resolution.py` follows a called expression to one
+of them, with help from `call_locals.py` for the names a function binds and
+`call_hierarchy.py` for the bases of a class, which uses `call_order.py` to put
+them in order and `call_allocation.py` to tell whether `__init__` runs.
 `scope_names.py` lists what one scope binds and which bindings depend on a
 branch. `call_flow.py` walks a function in statement order, `call_iteration.py`
 walks comprehensions and `yield` expressions, `call_contexts.py` walks its

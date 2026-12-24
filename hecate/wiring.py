@@ -12,7 +12,7 @@ import typing as typ
 
 from .call_conditions import condition_keys
 from .call_graph import CallGraph
-from .call_index import FunctionInfo, build_call_index
+from .call_index import FunctionInfo
 from .call_resolution import Resolver
 from .obligations import (
     Finding,
@@ -26,7 +26,7 @@ from .policy_entries import PolicyEntry, PolicyPart
 from .scope_names import own_nodes
 
 if typ.TYPE_CHECKING:
-    from .imports import Discovery
+    from .call_index import CallIndex
     from .origins import OriginIndex
 
 _DETAILS: dict[Obstacle, str] = {
@@ -38,7 +38,7 @@ _DETAILS: dict[Obstacle, str] = {
 
 def evaluate_obligations(
     obligations: tuple[Obligation, ...],
-    discoveries: tuple[Discovery, ...],
+    index: CallIndex,
     origins: OriginIndex,
 ) -> tuple[ObligationResult, ...]:
     """Evaluate every obligation in every mode it names.
@@ -47,8 +47,8 @@ def evaluate_obligations(
     ----------
     obligations : tuple[Obligation, ...]
         The obligations to evaluate, in declared order.
-    discoveries : tuple[Discovery, ...]
-        The package roots this run already walked.
+    index : CallIndex
+        Every definition in the scanned packages. This function reads no files.
     origins : OriginIndex
         Import provenance for the scanned packages.
 
@@ -56,19 +56,16 @@ def evaluate_obligations(
     -------
     tuple[ObligationResult, ...]
         Results in declared order, one for each mode, or one with no mode.
-        Without obligations no source is parsed and the result is empty.
     """
-    if not obligations:
-        return ()
-    resolver = Resolver(build_call_index(discoveries), origins)
+    resolver = Resolver(index, origins)
     return tuple(
         ObligationResult(
             obligation=obligation,
             mode=mode.name if mode else None,
-            location=PolicyEntry(PolicyPart.OBLIGATIONS, index),
+            location=PolicyEntry(PolicyPart.OBLIGATIONS, position),
             finding=_evaluate(resolver, obligation, mode),
         )
-        for index, obligation in enumerate(obligations)
+        for position, obligation in enumerate(obligations)
         for mode in obligation.modes or (None,)
     )
 
