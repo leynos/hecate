@@ -8,8 +8,8 @@ import typing as typ
 import pytest
 from call_fixtures import call_outcome
 
+from hecate.call_partials import whole_call
 from hecate.call_refs import Made, Scope
-from hecate.call_syntax import whole_call
 
 if typ.TYPE_CHECKING:
     from pathlib import Path

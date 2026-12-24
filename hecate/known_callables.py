@@ -57,6 +57,9 @@ def _use_by(name: str, use: Use) -> Use:
     """Return what one external function does with its first argument."""
     if name in _CONSUMERS:
         return Use.ITERATE
-    if use in {Use.AWAIT, Use.SCHEDULE} and name in _AWAITED_RUNNERS:
+    is_passed_down = use in {Use.AWAIT, Use.SCHEDULE} or (
+        use is Use.KEEP and name not in _RUNNERS
+    )
+    if is_passed_down and name in _AWAITED_RUNNERS:
         return use
     return _RUNNERS.get(name, Use.FORWARD)

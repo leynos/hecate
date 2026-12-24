@@ -42,6 +42,9 @@ class Use(enum.StrEnum):
         Ask that result for every item it has.
     SCHEDULE
         Run its result as a task.
+    KEEP
+        Call it, and leave the use of its result to a later step of the walk.
+        No :class:`CallSite` has this use.
     FORWARD
         Pass its result to something else.
     REFER
@@ -57,6 +60,7 @@ class Use(enum.StrEnum):
     ITERATE = "iterates"
     EXHAUST = "exhausts"
     SCHEDULE = "schedules"
+    KEEP = "keeps the result of"
     FORWARD = "passes the result of"
     REFER = "refers to"
 

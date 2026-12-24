@@ -14,10 +14,11 @@ import typing as typ
 from .call_conditions import evaluate, links, typing_guards
 from .call_index import ClassInfo, FunctionInfo
 from .call_kinds import is_always_true
+from .call_partials import whole_call
 from .call_recording import SiteRecorder
 from .call_refs import ExternalRef, InstanceRef, Scope
 from .call_sites import ANY_OUTCOME, EXIT_USES, Reach, Use
-from .call_syntax import argument_uses, whole_call
+from .call_syntax import argument_uses
 from .known_callables import EXITS
 from .obligations import Branch
 from .scope_names import defaults, own_nodes
@@ -34,6 +35,8 @@ if typ.TYPE_CHECKING:
 _RAISING_USES = frozenset({Use.AWAIT, Use.ENTER, Use.ENTER_ASYNC, Use.ITERATE})
 #: Expressions that cannot raise by themselves.
 _HARMLESS = (ast.Constant, ast.Tuple, ast.List, ast.Starred)
+#: Expressions that can give the result of a call without using it.
+_RESULTS = (ast.Call, ast.IfExp, ast.BoolOp, ast.NamedExpr, ast.Name)
 
 
 class ExpressionWalker:
@@ -59,16 +62,17 @@ class ExpressionWalker:
         ends: cabc.Callable[[CallSite], Outcome],
     ) -> None:
         """Start at the top of ``function`` with nothing recorded."""
-        # ``ends`` tells how control can leave the use of a known callable.
         self._resolver = resolver
         self._function = function
         self._scope = Scope(function.module, function)
-        nodes = own_nodes(function.node.body)
-        self._assumed = {**typing_guards(nodes, resolver, self._scope), **assumed}
+        guards = typing_guards(own_nodes(function.node.body), resolver, self._scope)
+        self._assumed = {**guards, **assumed}
         self._ends = ends
         self._raises: list[Reach] = []
         self._recorder = SiteRecorder(resolver)
         self._names = SettledNames(resolver, function)
+        #: Whether the walk only uses values that it has evaluated already.
+        self._is_using = False
 
     # Paths. The recorder holds how surely control gets to the current position.
 
@@ -140,8 +144,17 @@ class ExpressionWalker:
         for site in begun:
             self._follow(self._recorder.leave(site, is_settled=True))
 
+    @contextlib.contextmanager
+    def _using(self, *, is_using: bool) -> cabc.Iterator[None]:
+        """Set whether the walk only uses values that are already evaluated."""
+        outer, self._is_using = self._is_using, is_using
+        yield
+        self._is_using = outer
+
     def _dispatch(self, node: ast.expr, use: Use) -> None:
         """Dispatch one expression."""
+        if self._is_using and not isinstance(node, _RESULTS):
+            return
         for kind, handler in _EXPRESSIONS.items():
             if isinstance(node, kind):
                 handler(self, node, use)
@@ -155,10 +168,11 @@ class ExpressionWalker:
         refs = self._resolver.resolve(node.func, self._scope)
         names = {ref.name for ref in refs if isinstance(ref, ExternalRef)}
         is_settled = len(refs) == 1 and self._names.covers(node.func)
-        self._receiver(node.func)
+        if not self._is_using:
+            self._receiver(node.func)
         if is_settled:
             self._arguments(node, refs[0], use)
-        else:
+        elif not self._is_using:
             # Something else may take the arguments, and only pass them on.
             self._each(value for value, _ in argument_uses(node, names | {""}, use))
         self._use(refs, use, node, is_settled=is_settled)
@@ -166,25 +180,43 @@ class ExpressionWalker:
             self._limit(Reach.NO if is_settled else Reach.DOUBTFUL)
 
     def _arguments(self, node: ast.Call, callee: Ref, use: Use) -> None:
-        """Walk the arguments of a call, and use those that it binds already."""
+        """Evaluate every argument of a call, then use those that it runs."""
         name, made = "", None
         if isinstance(callee, ExternalRef):
             name, made = callee.name, callee.made
         whole, bound = whole_call(node, made)
-        for argument, argument_use in argument_uses(whole, {name}, use):
-            scope = bound.get(argument, self._scope)
-            if argument in bound and argument_use is Use.FORWARD:
-                # Making the partial already passed this argument on.
-                continue
-            with self._recorder.certainty(is_settled=scope == self._scope):
-                begun = self._enter(argument, argument_use)
-                if argument_use is Use.ITERATE:
-                    self._finish(begun)
+        pairs = [*argument_uses(whole, {name}, use)]
+        if not self._is_using:
+            # Making a partial already evaluated what it binds.
+            self._evaluate(pair for pair in pairs if pair[0] not in bound)
+        # The callee gets them all at once, so none can keep it from another.
+        exits = [self._recorder.reach]
+        for argument, later in pairs:
+            is_settled = bound.get(argument, self._scope) == self._scope
+            certainty = self._recorder.certainty(is_settled=is_settled)
+            with self._path(exits, is_settled=True), certainty:
+                self._consume(argument, later)
+        self._recorder.reach = min(exits)
+
+    def _evaluate(self, pairs: cabc.Iterable[tuple[ast.expr, Use]]) -> None:
+        """Walk arguments in order, before anything uses them."""
+        for argument, later in pairs:
+            self._expression(argument, later if later is Use.FORWARD else Use.KEEP)
+
+    def _consume(self, argument: ast.expr, use: Use) -> None:
+        """Use an argument, and all its items if the callee iterates it."""
+        if use in {Use.FORWARD, Use.KEEP}:
+            return
+        with self._using(is_using=True):
+            begun = self._enter(argument, use)
+            if use is Use.ITERATE:
+                self._finish(begun)
 
     def _use(
         self, refs: tuple[Ref, ...], use: Use, node: ast.expr, *, is_settled: bool
     ) -> None:
         """Record a use, and stop if what it runs never comes back."""
+        use = Use.CALL if use is Use.KEEP else use
         # If the use itself is in doubt, then so is everything after it.
         self._follow(self._recorder.record(refs, use, node, is_settled=is_settled))
 
@@ -210,7 +242,8 @@ class ExpressionWalker:
 
     def _either(self, node: ast.IfExp, use: Use) -> None:
         """Walk each arm of a conditional expression that can be chosen."""
-        self._expression(node.test, Use.CALL)
+        if not self._is_using:
+            self._expression(node.test, Use.CALL)
         truth = evaluate(node.test, self._assumed)
         exits: list[Reach] = []
         for arm, value in ((node.body, True), (node.orelse, False)):
@@ -251,6 +284,7 @@ class ExpressionWalker:
 
     def _is_true_result(self, value: ast.expr) -> bool:
         """Return whether a value comes from one call that gives a true one."""
+        value = value.value if isinstance(value, ast.NamedExpr) else value
         call, scope = self._held_call(value) or (value, self._scope)
         if not isinstance(call, ast.Call) or not self._names.covers(value):
             return False
@@ -292,10 +326,11 @@ class ExpressionWalker:
 
     def _walrus(self, node: ast.NamedExpr, use: Use) -> None:
         """Use the value directly, as well as binding it."""
-        if use is Use.CALL and not self._holds(node.target, node.value):
+        if use in {Use.CALL, Use.KEEP} and not self._holds(node.target, node.value):
             use = Use.FORWARD
         self._expression(node.value, use)
-        self._names.bind(node.target.id, node.value)
+        if not self._is_using:
+            self._names.bind(node.target.id, node.value)
 
     def _lambda(self, node: ast.Lambda, _use: Use) -> None:
         """Walk the defaults, then a deferred body that may never run."""
@@ -311,7 +346,7 @@ class ExpressionWalker:
             self._names.assign(node.id)
             return
         held = self._held_call(node)
-        if held is not None:
+        if held is not None and use is not Use.KEEP:
             call, scope = held
             refs = self._resolver.resolve(call.func, scope)
             self._use(refs, use, node, is_settled=self._names.covers(node))

@@ -295,7 +295,10 @@ never return, so that nothing after a call to one counts. `call_kinds.py` says
 which use runs a function's body, and `call_protocols.py` which special methods
 a use of a class calls. `call_results.py` decides whether what a function
 returns suits an `await`, a `with` or an iteration, because Python raises there
-otherwise. `call_graph.py` combines them to list the bodies that each site runs.
+otherwise. `call_graph.py` combines them to list the bodies that each site
+runs. The walk evaluates every argument of a call before it uses any of them,
+as Python does, so an argument that raises leaves the others made but not run.
+`call_partials.py` first joins the arguments that `functools.partial` bound.
 `call_syntax.py` picks out the parts of a call or a definition that Python
 evaluates, and `known_callables.py` holds the tables of standard functions that
 run or iterate an argument. `call_recording.py` turns each resolved callee into

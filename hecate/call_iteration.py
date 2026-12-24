@@ -44,6 +44,10 @@ class IterationWalker(ExpressionWalker):
 
     def _dispatch(self, node: ast.expr, use: Use) -> None:
         """Dispatch one expression."""
+        if self._is_using and not isinstance(node, ast.GeneratorExp):
+            # Every other expression here is finished once it is evaluated.
+            super()._dispatch(node, use)
+            return
         match node:
             case ast.Yield() | ast.YieldFrom():
                 self._yield(node)
@@ -88,21 +92,29 @@ class IterationWalker(ExpressionWalker):
         is_generator = isinstance(node, ast.GeneratorExp)
         is_deferred = is_generator and use is not Use.ITERATE
         source = node.generators[0].iter
+        if is_generator and use is Use.KEEP:
+            self._expression(source, use)
+            return
         begun = self._enter(source, Use.FORWARD if is_deferred else Use.ITERATE)
         if is_deferred:
             begun.clear()
         exits = [] if has_items(source) and not is_deferred else [self._recorder.reach]
-        with self._deferred() if is_deferred else self._path(exits):
-            skips = self._clauses(node, begun)
-            # A consumer of a generator expression decides whether to go on
-            # after an item, but not after one that a filter rejects.
-            if is_generator:
-                exits.append(self._recorder.reach)
-            else:
-                skips.append(self._recorder.reach)
-            self._join(skips)
-            self._finish(begun)
+        ways = self._deferred() if is_deferred else self._path(exits)
+        with ways, self._using(is_using=False):
+            self._produce(node, begun, exits)
         self._join(exits)
+
+    def _produce(
+        self, node: _Comprehension, begun: list[CallSite], exits: list[Reach]
+    ) -> None:
+        """Walk what makes the items, and run the iterables to their end."""
+        skips = self._clauses(node, begun)
+        # A consumer of a generator expression decides whether to go on after
+        # an item, but not after one that a filter rejects.
+        is_generator = isinstance(node, ast.GeneratorExp)
+        (exits if is_generator else skips).append(self._recorder.reach)
+        self._join(skips)
+        self._finish(begun)
 
     def _clauses(self, node: _Comprehension, begun: list[CallSite]) -> list[Reach]:
         """Walk clauses in order, stopping where no item can get any further."""
