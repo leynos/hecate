@@ -1821,7 +1821,8 @@ directories, and pin the workflow's structure:
   out of the copy, and `git_environment` drops the variables that Git lists as
   belonging to one repository. `built_files` returns the sdist and wheel by
   name. `test_release_build.py` covers the copy, the refusal, and both
-  environments.
+  environments, and `test_release_build_property.py` checks the copy and the
+  environments over generated trees and settings.
 - `test_release_assets.py` and `test_release_property.py` pin the planning,
   digest, and bundle decisions directly, including generated combinations of
   holdings, an interrupted upload completed by the next run, and a rerun that

@@ -140,12 +140,3 @@ def test_a_relative_uv_cache_stays_outside_the_project(
     assert build_environment()["UV_CACHE_DIR"] == str(tmp_path / ".uv-cache"), (
         "the cache must stay where the caller's directory put it"
     )
-
-
-def test_an_unset_uv_cache_stays_unset(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Without the Makefile's setting, ``uv`` keeps its own default cache."""
-    monkeypatch.delenv("UV_CACHE_DIR", raising=False)
-
-    assert "UV_CACHE_DIR" not in build_environment(), (
-        "the build must not invent a cache location"
-    )
