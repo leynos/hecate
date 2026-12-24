@@ -1800,8 +1800,22 @@ directories, and pin the workflow's structure:
   placeholders. Another builds a copy of the project carrying a
   `.venv-coverage` directory, as the coverage job's checkout does, and asserts
   that `uv build` still succeeds and that the sdist holds no virtual
-  environment. It cannot cover the hosted runner's artefact actions, Trusted
-  Publishing's OIDC exchange, or the real `gh` API; those need a tag run.
+  environment. The module cannot cover the hosted runner's artefact actions,
+  Trusted Publishing's OIDC exchange, or the real `gh` API; those need a tag
+  run.
+- `release_build.py` is the helper for tests that run a real build. Pass
+  `uv_build` a directory made by `copy_tracked_project`; it raises `ValueError`
+  for the live checkout. The suite runs in parallel, and Hypothesis creates and
+  removes directories in the checkout while Hatchling would be walking them.
+  The copy holds only files Git tracks, with their current content, so run
+  `git add` on a new file before expecting a build test to see it.
+  `build_environment` makes a relative `UV_CACHE_DIR`, such as the Makefile's,
+  absolute against the test process's working directory, which keeps the cache
+  out of the copy, and `git_environment` drops the variables that Git lists as
+  belonging to one repository. `built_files` returns the sdist and wheel by
+  name. `test_release_build.py` covers the copy, the refusal, and both
+  environments, and `test_release_build_property.py` checks the copy and the
+  environments over generated trees and settings.
 - `test_release_assets.py` and `test_release_property.py` pin the planning,
   digest, and bundle decisions directly, including generated combinations of
   holdings, an interrupted upload completed by the next run, and a rerun that
