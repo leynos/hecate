@@ -15,7 +15,9 @@ from .call_conditions import evaluate, links, typing_guards
 from .call_index import ClassInfo, FunctionInfo
 from .call_recording import SiteRecorder
 from .call_refs import ExternalRef, Scope
-from .call_sites import ANY_OUTCOME, EXITS, Reach, Use, argument_uses, defaults
+from .call_sites import ANY_OUTCOME, Reach, Use
+from .call_syntax import argument_uses, defaults
+from .known_callables import EXITS
 from .obligations import Branch
 from .scope_names import own_nodes
 from .settled_names import SettledNames

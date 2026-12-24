@@ -7,26 +7,17 @@ function runs nothing until something awaits the result.
 
 from __future__ import annotations
 
-import ast
 import dataclasses as dc
 import enum
 import functools
 import typing as typ
 
 from .call_flow import FlowWalker
-from .call_index import ClassInfo, FunctionInfo
-from .call_refs import ExternalRef, Scope
+from .call_index import FunctionInfo
+from .call_kinds import kind_of
+from .call_protocols import Protocols, may_drop
 from .call_returns import CallOutcomes
-from .call_sites import (
-    ANY_OUTCOME,
-    CONTEXT_METHODS,
-    EXIT_USES,
-    LATER_USES,
-    Outcome,
-    Reach,
-    Use,
-)
-from .scope_names import own_nodes
+from .call_sites import ANY_OUTCOME, EXIT_USES, LATER_USES, Outcome, Reach, Use
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -34,37 +25,6 @@ if typ.TYPE_CHECKING:
     from .call_resolution import Resolver
     from .call_sites import CallSite
     from .obligations import Mode
-
-#: Whether a use has an effect: settled, possible, or None for not at all.
-type Certainty = bool | None
-
-#: How a function runs when one of these decorates it.
-_CONTEXT_DECORATORS = {
-    "contextlib.asynccontextmanager": "async context",
-    "contextlib.contextmanager": "context",
-}
-#: Decorators after which calling the name still runs the decorated body.
-_TRANSPARENT_DECORATORS = frozenset({
-    "abc.abstractmethod",
-    "builtins.classmethod",
-    "builtins.staticmethod",
-    "functools.cache",
-    "functools.lru_cache",
-    "typing.final",
-    "typing.override",
-})
-#: The methods whose result Python awaits. It uses what the others return.
-_AWAITED_METHODS = frozenset({"__aenter__", "__aexit__"})
-
-#: The use that runs a body which a plain call only prepares.
-_RUNNING_USES = {
-    "coroutine": frozenset({Use.AWAIT, Use.SCHEDULE}),
-    "context": frozenset({Use.ENTER, Use.EXIT}),
-    "async context": frozenset({Use.ENTER_ASYNC, Use.EXIT_ASYNC}),
-    "generator": frozenset({Use.ITERATE, Use.EXHAUST}),
-}
-#: The kinds of function that stop at a ``yield``.
-_SUSPENDING = frozenset({"context", "async context", "generator"})
 
 
 class Part(enum.Enum):
@@ -110,11 +70,17 @@ class CallGraph:
         The resolver that identifies each callee.
     mode : Mode | None
         The mode whose assumptions apply, or ``None`` for no assumptions.
+
+    Attributes
+    ----------
+    protocols : Protocols
+        What each use of a callable runs, which no mode changes.
     """
 
     def __init__(self, resolver: Resolver, mode: Mode | None) -> None:
         """Index the mode's assumptions by the function they concern."""
         self._resolver = resolver
+        self.protocols = Protocols(resolver)
         self._assumed: dict[FunctionInfo, dict[str, bool]] = {}
         self._sites: dict[Run, tuple[CallSite, ...]] = {}
         self._outcomes = CallOutcomes(self._ending)
@@ -174,7 +140,7 @@ class CallGraph:
     ) -> Outcome:
         """Return how one body can end, given how its callees can."""
         _, found = self._walker(function, outcome).walk()
-        if self._kind(function)[0] not in _SUSPENDING:
+        if not self._is_suspending(function):
             return found
         _, begun = self._walker(function, outcome).walk(is_entry=True)
         return found._replace(passes=begun.returns)
@@ -183,10 +149,10 @@ class CallGraph:
         self, outcome: cabc.Callable[[FunctionInfo], Outcome], site: CallSite
     ) -> Outcome:
         """Return how control can leave a use of a callable."""
-        returns = self._entry(site)
+        returns = self.protocols.entry(site)
         if returns is Reach.NO:
             return Outcome(Reach.NO, Reach.YES)
-        bodies = [body for body, effect in self._effects(site) if effect]
+        bodies = [body for body, effect in self.protocols.effects(site) if effect]
         raises = Reach.NO if bodies else Reach.YES
         yields = passes = Reach.DOUBTFUL
         for body in bodies:
@@ -194,7 +160,7 @@ class CallGraph:
             returns, raises = min(returns, left.returns), max(raises, left.raises)
             if self._part(body, site) is Part.ENTRY:
                 yields, passes = left.yields, left.passes
-        is_dropping = site.use in EXIT_USES.values() and any(map(_may_drop, bodies))
+        is_dropping = site.use in EXIT_USES.values() and any(map(may_drop, bodies))
         suppresses = Reach.DOUBTFUL if is_dropping else Reach.NO
         return Outcome(returns, raises, yields, passes, suppresses=suppresses)
 
@@ -225,43 +191,6 @@ class CallGraph:
         returns = max(Reach.DOUBTFUL, found.returns)
         return Outcome(returns, Reach.YES, Reach.DOUBTFUL, Reach.DOUBTFUL)
 
-    def can_enter(self, site: CallSite) -> Certainty:
-        """Return whether a statement suits the protocol of its context manager.
-
-        Parameters
-        ----------
-        site : CallSite
-            The call site that enters a scanned function or class.
-
-        Returns
-        -------
-        Certainty
-            ``None`` when the statement certainly raises, and ``False`` when
-            the source does not settle whether it does.
-        """
-        match site.callee:
-            case FunctionInfo() as function:
-                return None if self._runs(function, site.use) is None else True
-            case ClassInfo() as cls:
-                # Python looks for both methods before it calls either.
-                uses = (site.use, EXIT_USES[site.use])
-                supports = [
-                    self._resolver.hierarchy.supports(cls, CONTEXT_METHODS[use])
-                    for use in uses
-                ]
-                return None if None in supports else all(supports)
-            case _:
-                return True
-
-    def _entry(self, site: CallSite) -> Reach:
-        """Return how surely a statement can use its context manager."""
-        if site.use not in EXIT_USES:
-            return Reach.YES
-        support = self.can_enter(site)
-        if support is None:
-            return Reach.NO
-        return Reach.YES if support else Reach.DOUBTFUL
-
     def bodies(self, site: CallSite) -> cabc.Iterator[tuple[Run, bool]]:
         """Yield the code a site runs, and whether that is settled.
 
@@ -277,7 +206,7 @@ class CallGraph:
         """
         previous: FunctionInfo | None = None
         is_certain = site.is_certain
-        for body, effect in self._effects(site):
+        for body, effect in self.protocols.effects(site):
             if effect is None:
                 continue
             # Each method runs only if the one before it returns.
@@ -289,86 +218,12 @@ class CallGraph:
 
     def _part(self, body: FunctionInfo, site: CallSite) -> Part:
         """Return how much of a body a use runs."""
-        if body is not site.callee or self._kind(body)[0] not in _SUSPENDING:
+        if body is not site.callee or not self._is_suspending(body):
             return Part.WHOLE
         if site.use in LATER_USES:
             return Part.ENTRY
         return Part.EXIT if site.use in LATER_USES.values() else Part.WHOLE
 
-    def _effects(self, site: CallSite) -> cabc.Iterator[tuple[FunctionInfo, Certainty]]:
-        """Yield each body a callee owns with the effect of the use on it."""
-        callee = site.callee
-        if isinstance(callee, FunctionInfo):
-            yield callee, self._runs(callee, site.use)
-        if not isinstance(callee, ClassInfo):
-            return
-        hierarchy = self._resolver.hierarchy
-        for name, effect in self._class_effects(callee, site).items():
-            method = hierarchy.method(callee, name)
-            if method is None:
-                continue
-            use = Use.AWAIT if name in _AWAITED_METHODS else Use.CALL
-            runs = self._runs(method.function, use)
-            is_certain = effect and method.is_settled
-            yield method.function, None if runs is None else runs and is_certain
-
-    def _class_effects(self, cls: ClassInfo, site: CallSite) -> dict[str, bool]:
-        """Return the special methods that a use of a class's result calls."""
-        use = site.use
-        effects: dict[str, bool] = {}
-        if use not in LATER_USES.values():
-            effects["__new__"] = True
-            effects["__init__"] = self._resolver.hierarchy.keeps_instance(cls)
-        if use is Use.FORWARD:
-            effects |= dict.fromkeys(CONTEXT_METHODS.values(), False)
-        elif use in CONTEXT_METHODS and self._entry(site) is not Reach.NO:
-            effects[CONTEXT_METHODS[use]] = self._entry(site) is Reach.YES
-        return effects
-
-    def _runs(self, function: FunctionInfo, use: Use) -> Certainty:
-        """Return whether a use of a function's result runs its body."""
-        kind, is_transparent = self._kind(function)
-        running = _RUNNING_USES.get(kind)
-        if use is Use.REFER:
-            return False
-        if running is None or use in running:
-            return is_transparent
-        return False if use is Use.FORWARD else None
-
-    def _kind(self, function: FunctionInfo) -> tuple[str, bool]:
-        """Classify how a function runs, and whether its decorators keep that."""
-        names = set(self._decorators(function))
-        is_transparent = names <= _CONTEXT_DECORATORS.keys() | _TRANSPARENT_DECORATORS
-        for name, kind in _CONTEXT_DECORATORS.items():
-            if name in names:
-                return kind, is_transparent
-        nodes = own_nodes(function.node.body)
-        if any(isinstance(node, ast.Yield | ast.YieldFrom) for node in nodes):
-            return "generator", is_transparent
-        if isinstance(function.node, ast.AsyncFunctionDef):
-            return "coroutine", is_transparent
-        return "function", is_transparent
-
-    def _decorators(self, function: FunctionInfo) -> cabc.Iterator[str | None]:
-        """Yield each decorator's external name, or None for any other kind."""
-        scope = Scope(function.module, function.parent)
-        for decorator in function.node.decorator_list:
-            target = decorator.func if isinstance(decorator, ast.Call) else decorator
-            match self._resolver.resolve(target, scope):
-                case (ExternalRef(name=name),):
-                    yield name
-                case _:
-                    yield None
-
-
-def _may_drop(body: FunctionInfo) -> bool:
-    """Return whether leaving a context manager can drop an exception."""
-    # A generator drops one by catching it, and a method by returning a true
-    # value.
-    for node in own_nodes(body.node.body):
-        match node:
-            case ast.Return(value=None | ast.Constant(value=None | False)):
-                continue
-            case ast.Return() | ast.ExceptHandler() | ast.With() | ast.AsyncWith():
-                return True
-    return False
+    def _is_suspending(self, function: FunctionInfo) -> bool:
+        """Return whether a function stops at a ``yield``."""
+        return kind_of(function, self._resolver).is_suspending

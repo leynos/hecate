@@ -1,4 +1,12 @@
-"""Internal configuration parsing helpers."""
+"""Read and validate TOML values for the configuration parsers.
+
+The readers check the type of one value each and report a :class:`ConfigError`
+that names the file and table. The module also holds the validation that every
+kind of named policy check shares: :meth:`_CheckKind.validate` rejects duplicate
+names, and a ``default_rule_id`` equal to the rule identifier that the kind
+reserves. :mod:`hecate.config_assertions` and :mod:`hecate.config_obligations`
+both use it.
+"""
 
 from __future__ import annotations
 

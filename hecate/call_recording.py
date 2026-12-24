@@ -13,8 +13,9 @@ import dataclasses as dc
 import typing as typ
 
 from .call_index import ClassInfo, FunctionInfo
+from .call_protocols import special_methods
 from .call_refs import InstanceRef, Opaque
-from .call_sites import LATER_USES, CallSite, Reach, Use, special_methods
+from .call_sites import LATER_USES, CallSite, Reach, Use
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc

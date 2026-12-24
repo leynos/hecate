@@ -14,15 +14,8 @@ import typing as typ
 from .call_conditions import evaluate, has_items, matches
 from .call_contexts import ContextWalker
 from .call_index import FunctionInfo
-from .call_sites import (
-    CallSite,
-    Outcome,
-    Reach,
-    Use,
-    annotation_parts,
-    computed_parts,
-    defaults,
-)
+from .call_sites import CallSite, Outcome, Reach, Use
+from .call_syntax import annotation_parts, computed_parts, defaults
 from .obligations import Branch
 from .scope_names import imported_names, plain_assignment
 

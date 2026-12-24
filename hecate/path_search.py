@@ -18,8 +18,9 @@ from .obligations import Action, Step
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-    from .call_graph import CallGraph, Certainty
+    from .call_graph import CallGraph
     from .call_index import ClassInfo, FunctionInfo
+    from .call_sites import Certainty
 
 _ACTION_USES = {
     Action.CALL: frozenset(Use) - {Use.REFER},
@@ -215,5 +216,9 @@ class PathSearch:
         if site.use is Use.REFER:
             return False
         if site.use in _ACTION_USES[action]:
-            return self._graph.can_enter(site) if action is Action.ENTER else True
+            return (
+                self._graph.protocols.can_enter(site)
+                if action is Action.ENTER
+                else True
+            )
         return False if site.use is Use.FORWARD else None

@@ -1,4 +1,13 @@
-"""Check what evaluating obligations must leave alone."""
+"""Check what evaluating obligations must leave alone.
+
+Analysis never runs application code, so a module that raises on import is
+still checked. A project without obligations keeps its previous behaviour: no
+call index is built, and its JSON report has no ``obligations`` key. An exit on
+an unmatched exception must not hide an unmet obligation either.
+
+The programs and configuration come from
+:mod:`tests.steps.obligation_fixtures`.
+"""
 
 from __future__ import annotations
 

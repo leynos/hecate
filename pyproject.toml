@@ -492,18 +492,24 @@ reason = "hecate.output invokes these methods when rendering and serializing cov
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"
 full_name = [
-    "hecate.call_graph.CallGraph._effects",
-    "hecate.call_graph.CallGraph._kind",
-    "hecate.call_graph.CallGraph._runs",
     "hecate.call_graph.CallGraph.bodies",
     "hecate.call_graph.CallGraph.sites",
 ]
-reason = "hecate.path_search.PathSearch invokes bodies and sites on the graph it holds; bodies reaches _effects, _runs and _kind in turn."
+reason = "hecate.path_search.PathSearch invokes bodies and sites on the graph it holds."
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"
-full_name = ["hecate.call_graph.CallGraph.can_enter"]
-reason = "hecate.path_search.PathSearch._satisfies calls this method through its graph attribute when the goal action is ENTER."
+full_name = [
+    "hecate.call_protocols.Protocols.can_enter",
+    "hecate.call_protocols.Protocols.effects",
+    "hecate.call_protocols.Protocols.entry",
+]
+reason = "hecate.call_graph.CallGraph calls effects and entry through its protocols attribute, and hecate.path_search.PathSearch._satisfies calls can_enter through it when the goal action is ENTER."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = ["hecate.call_kinds.FunctionKind.runs"]
+reason = "hecate.call_protocols.Protocols calls this method on the kind that kind_of returns, in can_enter and effects."
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"
@@ -521,7 +527,7 @@ full_name = [
     "hecate.call_hierarchy.ClassHierarchy.keeps_instance",
     "hecate.call_hierarchy.ClassHierarchy.supports",
 ]
-reason = "hecate.call_graph.CallGraph calls these methods through the resolver's hierarchy attribute for each use that constructs or enters a class."
+reason = "hecate.call_protocols.Protocols calls these methods through the resolver's hierarchy attribute for each use that constructs or enters a class."
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "function"
