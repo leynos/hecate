@@ -172,10 +172,10 @@ def test_text_snapshot_with_evidence(tmp_path: Path) -> None:
 
 def test_json_snapshot_of_every_outcome(tmp_path: Path) -> None:
     """Each record has the same keys, in declared order, whatever its outcome."""
-    payload = json.loads(render_json(_check(tmp_path), passed=False))
+    report = json.loads(render_json(_check(tmp_path), passed=False))
+    payload = _without_root(report, tmp_path)
     branch: dict[str, object] = {"expression": "github", "value": True, "line": 5}
-    assert payload["status"] == "failed", payload
-    assert _without_root(payload["obligations"], tmp_path) == [
+    obligations = [
         _record(
             0,
             "Lock",
@@ -201,4 +201,12 @@ def test_json_snapshot_of_every_outcome(tmp_path: Path) -> None:
             outcome="unmatched",
             detail="target 'app.gone' is not a scanned function or class",
         ),
-    ], payload
+    ]
+    assert payload == {
+        "ok": False,
+        "status": "failed",
+        "violations": [],
+        "warnings": [],
+        "coverage": [],
+        "obligations": obligations,
+    }, payload

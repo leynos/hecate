@@ -86,7 +86,23 @@ class ArchitectureCheckResult:
 
 
 def check_architecture(config: HecateConfig) -> ArchitectureCheckResult:
-    """Check every package root declared in ``config``."""
+    """Check every package root declared in ``config``.
+
+    Parameters
+    ----------
+    config : HecateConfig
+        The policy, and the packages to scan.
+
+    Returns
+    -------
+    ArchitectureCheckResult
+        Every diagnostic, and the result of each assertion and obligation.
+
+    Raises
+    ------
+    SourceError
+        If a module cannot be read or parsed.
+    """
     discoveries = tuple(
         discover_modules(package_root.root, package_root.name)
         for package_root in config.packages
