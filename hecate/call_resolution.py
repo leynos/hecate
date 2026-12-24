@@ -170,7 +170,8 @@ class Resolver:
         """Return what calling something gives, if that is surely an instance."""
         if isinstance(callee, ClassInfo) and self.hierarchy.keeps_instance(callee):
             return InstanceRef(callee)
-        return Opaque()
+        maker = callee.name if isinstance(callee, ExternalRef) else None
+        return Opaque(maker=callee.maker if isinstance(callee, Opaque) else maker)
 
     def _name(self, name: str, scope: Scope) -> tuple[Ref, ...]:
         """Resolve a bare name through its enclosing functions, then the module."""
@@ -261,6 +262,8 @@ class Resolver:
                     return (Opaque(attr),)
                 doubt = () if method.is_settled else (Opaque(attr),)
                 return (method.function, *(self._substitute(method.function) or doubt))
+            case Opaque(maker=maker):
+                return (Opaque(attr, maker),)
             case _:
                 return (Opaque(attr),)
 

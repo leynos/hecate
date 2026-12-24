@@ -9,7 +9,7 @@ from __future__ import annotations
 import ast
 import typing as typ
 
-from .call_refs import ExternalRef
+from .call_refs import ExternalRef, Opaque
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -44,13 +44,17 @@ def decorator_names(
     Yields
     ------
     str | None
-        The name outside the scan, or ``None`` for any other decorator.
+        The name outside the scan, with ``()`` for what a call to it made, or
+        ``None`` for any other decorator.
     """
     for decorator in node.decorator_list:
         target = decorator.func if isinstance(decorator, ast.Call) else decorator
         match resolve(target, scope):
             case (ExternalRef(name=name),):
                 yield name
+            case (Opaque(maker=str() as maker),):
+                # A method of what this made, as ``app.command`` is.
+                yield f"{maker}()"
             case _:
                 yield None
 

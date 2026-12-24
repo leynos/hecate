@@ -71,9 +71,13 @@ class Opaque:
     attribute : str | None
         The method's name, when the value is a method of an unidentified
         object. It still limits which scanned functions the call could reach.
+    maker : str | None
+        The callable outside the scan that gave the value, or gave the object
+        that it belongs to, such as ``App`` for ``app.command``.
     """
 
     attribute: str | None = None
+    maker: str | None = None
 
 
 type Ref = FunctionInfo | ClassInfo | ModuleRef | ExternalRef | InstanceRef | Opaque

@@ -406,7 +406,8 @@ applies to a `match` pattern that the source does not decide.
   a function with a scanned decorator, which may return another function. An
   obligation whose root may be replaced in any of these ways, or by an assigned
   attribute, is `unknown`. A decorator from outside the scan does not cast
-  doubt on a root.
+  doubt on a root. That includes a method of an object made outside, such as
+  `@app.command` after `app = App()`.
 - Assigned attributes. `worker.start = quiet` may hide any method called
   `start`, so calls to one become `unknown`. So may `del`, `setattr()`,
   `delattr()`, their special methods and an item of `__dict__` or `vars()`, if

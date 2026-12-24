@@ -77,7 +77,9 @@ def test_name_that_matches_nothing_is_unmatched(
 
 _ROOTS = """
 import functools
-from other import command
+from other import App, command
+app = App()
+local = App() if command else silence
 def target(): ...
 def idle(): ...
 def silence(function): return idle
@@ -87,6 +89,12 @@ def hushed(): target()
 def empty(): ...
 @command
 def outside(): target()
+@app.command
+def attribute(): target()
+@app.group.command(name="x")
+def configured(): target()
+@local
+def either(): target()
 @functools.cache
 def cached(): target()
 class Plain:
@@ -106,10 +114,13 @@ Patched.go = idle
     ("root", "expected"),
     [
         ("outside", "evidenced"),
+        ("attribute", "evidenced"),
+        ("configured", "evidenced"),
         ("cached", "evidenced"),
         ("Plain.run", "evidenced"),
         ("hushed", "unknown"),
         ("empty", "unknown"),
+        ("either", "unknown"),
         ("Plain.hushed", "unknown"),
         ("Swapped.run", "unknown"),
         ("Patched.go", "unknown"),
