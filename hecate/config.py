@@ -67,8 +67,8 @@ class HecateConfig:
     show_coverage: bool = False
     fail_on_unmatched_ignore: bool = False
     assertions: tuple[PolicyAssertion, ...] = ()
-    obligations: tuple[Obligation, ...] = ()
     policy_keys: PolicyKeys = dc.field(default_factory=PolicyKeys)
+    obligations: tuple[Obligation, ...] = ()
 
 
 @dc.dataclass(frozen=True)

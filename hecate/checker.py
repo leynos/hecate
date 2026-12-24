@@ -46,9 +46,9 @@ class ArchitectureCheckResult:
     unclassified_modules: tuple[UnclassifiedModuleDiagnostic, ...] = ()
     warnings: tuple[ArchitectureWarning, ...] = ()
     assertions: tuple[AssertionResult, ...] = ()
-    obligations: tuple[ObligationResult, ...] = ()
     config_path: str = ""
     policy_keys: PolicyKeys = dc.field(default_factory=PolicyKeys)
+    obligations: tuple[ObligationResult, ...] = ()
 
     @property
     def ok(self) -> bool:
