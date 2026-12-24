@@ -1,4 +1,4 @@
-"""Load the literal-import examples from the published users' guide.
+"""Load marked examples from sections of the published users' guide.
 
 The same strict parser serves CLI integration tests and BDD scenarios. A
 missing or malformed fence fails the tests that load the examples.
@@ -6,26 +6,49 @@ missing or malformed fence fails the tests that load the examples.
 
 from __future__ import annotations
 
+import dataclasses as dc
 import re
+import typing as typ
 from pathlib import Path
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
 
 _GUIDE = Path(__file__).resolve().parents[2] / "docs" / "users-guide.md"
 _MARKER = re.compile(r"<!-- tested-example: ([a-z0-9-]+) -->")
 _FENCE = re.compile(r" {0,3}(?:```|~~~)")
-_EXPECTED = {
-    "literal-imports-toml": "toml",
-    "literal-imports-python": "python",
-}
 
 
-def _marker(line: str) -> tuple[str, str]:
+@dc.dataclass(frozen=True, slots=True)
+class _Section:
+    """One guide section and the language of each example it must hold."""
+
+    heading: str
+    expected: cabc.Mapping[str, str]
+
+
+_LITERAL_IMPORTS = _Section(
+    "Literal dynamic imports",
+    {"literal-imports-toml": "toml", "literal-imports-python": "python"},
+)
+_POLICY_ASSERTIONS = _Section(
+    "Policy assertions",
+    {
+        "policy-assertions-toml": "toml",
+        "policy-assertions-output": "plaintext",
+        "policy-assertions-ci": "yaml",
+    },
+)
+
+
+def _marker(line: str, expected: cabc.Mapping[str, str]) -> tuple[str, str]:
     """Validate a marker and return its identifier and fence language."""
     match = _MARKER.fullmatch(line)
     if match is None:
         msg = "Malformed tested-example marker"
         raise ValueError(msg)
     identifier = match.group(1)
-    language = _EXPECTED.get(identifier)
+    language = expected.get(identifier)
     if language is None:
         msg = f"Unexpected example {identifier}"
         raise ValueError(msg)
@@ -58,9 +81,11 @@ def _fenced_source(lines: list[str], index: int, language: str) -> tuple[str, in
     return body + "\n", end
 
 
-def _example_at(lines: list[str], index: int) -> tuple[str, str, int]:
+def _example_at(
+    lines: list[str], index: int, expected: cabc.Mapping[str, str]
+) -> tuple[str, str, int]:
     """Pair one marker with the following fence."""
-    identifier, language = _marker(lines[index])
+    identifier, language = _marker(lines[index], expected)
     source, end = _fenced_source(lines, index + 1, language)
     return identifier, source, end
 
@@ -86,30 +111,58 @@ def literal_examples(guide: Path = _GUIDE) -> dict[str, str]:
         an unexpected example, a fence is missing, unmarked, or unterminated,
         an example is empty, or an identifier is missing or duplicated.
     """
-    lines = _section_lines(guide)
+    return _section_examples(_LITERAL_IMPORTS, guide)
+
+
+def assertion_examples(guide: Path = _GUIDE) -> dict[str, str]:
+    """Return the policy-assertion examples under the same strict rules.
+
+    Parameters
+    ----------
+    guide : Path
+        The Markdown guide to read, which is the published users' guide by
+        default.
+
+    Returns
+    -------
+    dict[str, str]
+        For example, ``policy-assertions-toml`` maps to its TOML source.
+
+    Raises
+    ------
+    ValueError
+        If the section or its examples break any rule that
+        :func:`literal_examples` enforces.
+    """
+    return _section_examples(_POLICY_ASSERTIONS, guide)
+
+
+def _section_examples(section: _Section, guide: Path) -> dict[str, str]:
+    """Return every expected example, refusing unmarked or missing fences."""
+    lines = _section_lines(guide, section.heading)
     examples: dict[str, str] = {}
     index = 0
     while index < len(lines):
         line = lines[index]
         if line.startswith("<!-- tested-example:"):
-            identifier, source, index = _example_at(lines, index)
+            identifier, source, index = _example_at(lines, index, section.expected)
             _record_example(examples, identifier, source)
         elif _FENCE.match(line):
-            msg = "Unmarked fence in literal-imports section"
+            msg = "Unmarked fence in tested section"
             raise ValueError(msg)
         index += 1
-    if examples.keys() != _EXPECTED.keys():
+    if examples.keys() != section.expected.keys():
         msg = "Missing tested-example identifier"
         raise ValueError(msg)
     return examples
 
 
-def _section_lines(guide: Path) -> list[str]:
-    """Isolate one literal-import section from the published guide."""
+def _section_lines(guide: Path, title: str) -> list[str]:
+    """Isolate one titled section from the published guide."""
     text = guide.read_text(encoding="utf-8")
-    heading = "## Literal dynamic imports\n"
+    heading = f"## {title}\n"
     if text.count(heading) != 1:
-        msg = "Expected one literal-imports section"
+        msg = "Expected one section with the tested heading"
         raise ValueError(msg)
     return text.split(heading, maxsplit=1)[1].split("\n## ", maxsplit=1)[0].splitlines()
 

@@ -1,9 +1,9 @@
-"""Edge classification against the architecture policy.
+"""Recording of edge decisions as diagnostics.
 
-Traversal lives in ``checker``; deciding what one resolved edge *means* lives
-here. The split keeps the precedence order — the observable contract of the
-policy model — in one small module, so it can be read and changed without
-following the filesystem walk that produced the edge.
+Traversal lives in ``checker`` and the policy precedence in ``decisions``.
+This module turns each decision about a real import into the one diagnostic
+that reports it, so a hypothetical edge can use the same precedence without
+adding anything to a report.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses as dc
 import typing as typ
 
+from .decisions import Decision, decide_edge
 from .diagnostics import (
     ArchitectureViolation,
     ArchitectureWarning,
@@ -18,10 +19,10 @@ from .diagnostics import (
     IgnoredImportDiagnostic,
     UnclassifiedModuleDiagnostic,
 )
-from .origins import OriginIndex, Resolution
 from .policy import (
     ArchitecturePolicy,
     EdgeState,
+    IgnoredImport,
     ModuleGroup,
     coverage_severity,
 )
@@ -30,6 +31,7 @@ if typ.TYPE_CHECKING:
     from pathlib import Path
 
     from .imports import ImportStatement
+    from .origins import OriginIndex
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -81,78 +83,61 @@ class CheckContext:
 
 
 def classify_origin(edge: Edge, *, ctx: CheckContext) -> None:
-    """Classify one already-expanded origin of an import edge.
+    """Record the policy's decision about one origin of an import edge.
 
-    Precedence is fixed so an edge's outcome never depends on evaluation order
-    further up the pipeline. An edge whose endpoints cannot both be classified
-    is skipped or recorded as coverage and never reaches the policy at all. Of
-    the rest, an allowed target is silent, a documented ignore is honoured
-    next, a warning-level target is reported without failing, and only what
-    remains is forbidden.
+    :func:`hecate.decisions.decide_edge` fixes the precedence. Each decision
+    reaches exactly one collection here. An out-of-scope or permitted edge
+    reaches none.
     """
-    endpoints = _classified_endpoints(edge, ctx=ctx)
-    if endpoints is None:
-        return
-    importer_group, imported_group = endpoints
-    if ctx.policy.is_allowed(importer_group.name, imported_group.name):
-        return
-    if _record_exemption(edge, ctx=ctx):
-        return
-    _record_classified_outcome(
-        edge, importer_group=importer_group, imported_group=imported_group, ctx=ctx
+    decision = decide_edge(
+        edge.importer, edge.imported, policy=ctx.policy, origins=ctx.origins
     )
+    match decision:
+        case Decision(state=None | EdgeState.PERMITTED):
+            return
+        case Decision(exception=IgnoredImport(reason=reason)):
+            ctx.ignored[edge.importer, edge.imported] = IgnoredImportDiagnostic(
+                importer=edge.importer, imported=edge.imported, reason=reason
+            )
+        case Decision(
+            state=EdgeState.WARNED,
+            importer_group=ModuleGroup() as importer_group,
+            imported_group=ModuleGroup() as imported_group,
+        ):
+            _record_warning(
+                edge,
+                importer_group=importer_group,
+                imported_group=imported_group,
+                ctx=ctx,
+            )
+        case Decision(
+            state=EdgeState.FORBIDDEN,
+            importer_group=ModuleGroup() as importer_group,
+            imported_group=ModuleGroup() as imported_group,
+        ):
+            _record_violation(
+                edge,
+                importer_group=importer_group,
+                imported_group=imported_group,
+                ctx=ctx,
+            )
+        case Decision(state=EdgeState() as state):
+            _record_coverage(
+                edge,
+                state=state,
+                groups=(decision.importer_group, decision.imported_group),
+                ctx=ctx,
+            )
 
 
-def _classified_endpoints(
-    edge: Edge, *, ctx: CheckContext
-) -> tuple[ModuleGroup, ModuleGroup] | None:
-    """Resolve both endpoints, recording coverage when either is unusable.
-
-    Returns ``None`` when the edge is out of scope or was recorded as coverage,
-    so the caller only sees edges the policy can decide. A documented ignore is
-    honoured after this point rather than here, which is what makes an edge the
-    policy could not classify or resolve exemptible just like a forbidden one.
-    """
-    imported = edge.imported
-    resolution = ctx.origins.resolve(imported)
-    importer_group = ctx.policy.group_for(edge.importer)
-    imported_group = ctx.policy.group_for(imported)
-    if resolution is Resolution.EXTERNAL and not _policy_claims_external(
-        imported_group, ctx=ctx
-    ):
-        return None
-    if resolution is Resolution.UNRESOLVED_INTERNAL:
-        _exempt_or_record_coverage(
-            edge,
-            state=EdgeState.UNRESOLVED,
-            groups=(importer_group, imported_group),
-            ctx=ctx,
-        )
-        return None
-    if importer_group is None or imported_group is None:
-        _exempt_or_record_coverage(
-            edge,
-            state=EdgeState.UNCLASSIFIED,
-            groups=(importer_group, imported_group),
-            ctx=ctx,
-        )
-        return None
-    return importer_group, imported_group
-
-
-def _record_classified_outcome(
+def _record_violation(
     edge: Edge,
     *,
     importer_group: ModuleGroup,
     imported_group: ModuleGroup,
     ctx: CheckContext,
 ) -> None:
-    """Record a classified edge as a warning, or else as a violation."""
-    if ctx.policy.is_warned(importer_group.name, imported_group.name):
-        _record_warning(
-            edge, importer_group=importer_group, imported_group=imported_group, ctx=ctx
-        )
-        return
+    """Record an edge the policy forbids."""
     violation = ArchitectureViolation(
         rule_id=ctx.policy.default_rule_id,
         importer=edge.importer,
@@ -185,37 +170,6 @@ def _record_warning(
     ctx.warnings[warning.identity()] = warning
 
 
-def _exempt_or_record_coverage(
-    edge: Edge,
-    *,
-    state: EdgeState,
-    groups: tuple[ModuleGroup | None, ModuleGroup | None],
-    ctx: CheckContext,
-) -> None:
-    """Honour a documented ignore for an incomplete edge, else report it."""
-    if not _record_exemption(edge, ctx=ctx):
-        _record_coverage(edge, state=state, groups=groups, ctx=ctx)
-
-
-def _record_exemption(edge: Edge, *, ctx: CheckContext) -> bool:
-    """Record a documented ignore covering ``edge``, if one exists.
-
-    Any non-permitted outcome is exemptible, so an edge the policy could not
-    classify or resolve can be suppressed under a documented reason just like a
-    forbidden one. The exemption is recorded so that it stays visible and so a
-    fail-on-unmatched-ignore run can still tell the entry applied.
-    """
-    ignored_import = ctx.policy.ignored_import_for(edge.importer, edge.imported)
-    if ignored_import is None:
-        return False
-    ctx.ignored[edge.importer, edge.imported] = IgnoredImportDiagnostic(
-        importer=edge.importer,
-        imported=edge.imported,
-        reason=ignored_import.reason,
-    )
-    return True
-
-
 def _record_coverage(
     edge: Edge,
     *,
@@ -237,21 +191,3 @@ def _record_coverage(
         imported_group=imported_group.name if imported_group else None,
     )
     ctx.coverage[diagnostic.identity()] = diagnostic
-
-
-def _policy_claims_external(
-    imported_group: ModuleGroup | None, *, ctx: CheckContext
-) -> bool:
-    """Return whether the policy takes a position on an external dependency.
-
-    ``include_external_packages`` widens what *can* be classified; it does not
-    assert that every third-party import was classified. So an external edge is
-    in scope only when the option is enabled *and* a configured group claims
-    its prefix. Anything else is a dependency the policy never expressed an
-    opinion about, and is skipped rather than reported: otherwise every stdlib
-    import would become an unclassified failure once strict mode meets
-    external packages.
-    """
-    if not ctx.policy.include_external_packages:
-        return False
-    return imported_group is not None

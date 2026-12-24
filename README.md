@@ -65,8 +65,8 @@ hecate check --format json
 - `0`: no architecture violations and no error-severity diagnostics were found,
   including coverage and unclassified-module diagnostics. Warning-level edges
   reported by a group's `warn` list do not change this code.
-- `1`: architecture violations, a diagnostic at error severity, or
-  warning-level edges under `--fail-on-warnings` were found.
+- `1`: architecture violations, a diagnostic at error severity, a failed policy
+  assertion, or warning-level edges under `--fail-on-warnings` were found.
 - `2`: command-line input, configuration, or package-root validation failed.
 
 See
@@ -99,6 +99,11 @@ Set `check_literal_imports = true` in `[tool.hecate]` to check calls such as
 `importlib.import_module("sample.adapters.db")`. See the
 [supported bindings and limits](docs/users-guide.md#literal-dynamic-imports).
 
+Add `[[tool.hecate.assertions]]` tables to test the policy itself. An assertion
+fails when a configuration edit permits a dependency that the project relies on
+being forbidden, even if no module imports it yet. See
+[policy assertions](docs/users-guide.md#policy-assertions).
+
 ## Validation
 
 The local validation gates are:
@@ -125,6 +130,7 @@ filesystem, `ast.parse`, TOML parsing, and CLI code.
 - [Episodic migration notes](docs/migration-episodic.md)
 - [ADR 001: use stdlib `ast` for v1 import analysis](docs/adrs/adr-0001-stdlib-ast-import-engine.md)
 - [ADR 0006: classify literal `importlib` imports](docs/adrs/adr-0006-literal-importlib-imports.md)
+- [ADR 0007: test policy decisions with named assertions](docs/adrs/adr-0007-policy-assertions.md)
 - [ADR 0005: four-tier Python commit-gate linting and Skylos contracts](docs/adrs/adr-0005-four-tier-python-linting.md)
 - [ADR 003: adopt the nose duplication gate](docs/adrs/adr-0003-adopt-the-nose-duplication-gate.md)
 - [ADR 004: attested, reconciled release pipeline](docs/adrs/adr-0004-attested-reconciled-release-pipeline.md)

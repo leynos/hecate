@@ -6,9 +6,18 @@ import json
 import typing as typ
 
 from .checker import ArchitectureCheckResult
+from .policy_report import PolicySource, assertion_record, render_assertion
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
+
+
+class _Record(typ.Protocol):
+    """A diagnostic with a JSON form."""
+
+    def to_dict(self) -> cabc.Mapping[str, object]:
+        """Return the JSON-safe mapping."""
+        ...
 
 
 class RenderOptions(typ.TypedDict, total=False):
@@ -66,11 +75,11 @@ def render_text(
 ) -> str:
     """Render deterministic plain text for CI and snapshots.
 
-    Violations, error-severity coverage findings, and warning-level edges are
-    always shown, because each either changes the exit code or is a dependency
-    the policy wants kept visible while it migrates. Warning coverage findings
-    stay behind ``--show-coverage`` so that non-strict runs keep their existing
-    output shape.
+    Violations, error-severity coverage findings, failed policy assertions, and
+    warning-level edges are always shown, because each either changes the exit
+    code or is a dependency the policy wants kept visible while it migrates.
+    Warning coverage findings stay behind ``--show-coverage`` so that
+    non-strict runs keep their existing output shape.
 
     Unclassified-module diagnostics are the exception: a mode that was asked
     for by configuration is always shown. ``warn`` and ``error`` both exist to
@@ -151,7 +160,17 @@ def _always_rendered_lines(result: ArchitectureCheckResult) -> cabc.Iterator[str
     yield from (violation.render() for violation in result.violations)
     yield from (failure.render() for failure in result.coverage_failures)
     yield from (diagnostic.render() for diagnostic in result.unclassified_modules)
+    yield from (
+        render_assertion(item, _policy_source(result))
+        for item in result.assertions
+        if item.is_failure
+    )
     yield from (warning.render() for warning in result.warnings)
+
+
+def _policy_source(result: ArchitectureCheckResult) -> PolicySource:
+    """Return where the checked policy was written."""
+    return PolicySource(result.config_path, result.policy_keys)
 
 
 def _coverage_warning_lines(result: ArchitectureCheckResult) -> cabc.Iterator[str]:
@@ -189,6 +208,9 @@ def render_json(
     reads an empty array as "evaluated and fully classified" rather than as
     "not reported". Under ``ignore`` the section is absent entirely and the
     default payload is unchanged.
+
+    The ``assertions`` section is present whenever the configuration declares
+    an assertion, and lists passing and failing results in declared order.
 
     ``ok`` reports the architecture result and deliberately ignores warnings,
     so it cannot double as the command outcome once ``--fail-on-warnings`` can
@@ -253,13 +275,20 @@ def _optional_json_sections(
     An omitted key and an empty list make different claims, so a suppressed
     section is left out entirely rather than serialized empty.
     """
-    sections: dict[str, object] = {}
-    if show_coverage:
-        sections["coverage"] = [diagnostic.to_dict() for diagnostic in result.coverage]
-    if show_ignored:
-        sections["ignored"] = [ignored.to_dict() for ignored in result.ignored]
-    if include_unclassified:
-        sections["unclassified_modules"] = [
-            diagnostic.to_dict() for diagnostic in result.unclassified_modules
+    # A project without assertions keeps its previous payload. With them,
+    # passing records show that the policy was evaluated.
+    diagnostics: dict[str, tuple[bool, cabc.Iterable[_Record]]] = {
+        "coverage": (show_coverage, result.coverage),
+        "ignored": (show_ignored, result.ignored),
+        "unclassified_modules": (include_unclassified, result.unclassified_modules),
+    }
+    sections: dict[str, object] = {
+        name: [record.to_dict() for record in records]
+        for name, (is_reported, records) in diagnostics.items()
+        if is_reported
+    }
+    if result.assertions:
+        sections["assertions"] = [
+            assertion_record(item, _policy_source(result)) for item in result.assertions
         ]
     return sections

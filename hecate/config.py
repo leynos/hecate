@@ -7,6 +7,7 @@ import tomllib
 import typing as typ
 from pathlib import Path
 
+from .config_assertions import parse_assertions
 from .config_helpers import (
     _UNCLASSIFIED_MODULES_CHOICE,
     ConfigError,
@@ -35,6 +36,10 @@ from .policy import (
     Severity,
     UnclassifiedModules,
 )
+from .policy_keys import PolicyKeys, external_scope_key
+
+if typ.TYPE_CHECKING:
+    from .assertions import PolicyAssertion
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -47,7 +52,11 @@ class PackageRoot:
 
 @dc.dataclass(frozen=True, slots=True)
 class HecateConfig:
-    """Complete checker configuration."""
+    """Complete checker configuration.
+
+    ``policy_keys`` names the TOML keys or command-line options that supplied
+    the settings, so that a report can point at whatever the user wrote.
+    """
 
     packages: tuple[PackageRoot, ...]
     policy: ArchitecturePolicy
@@ -55,6 +64,8 @@ class HecateConfig:
     show_ignored: bool = False
     show_coverage: bool = False
     fail_on_unmatched_ignore: bool = False
+    assertions: tuple[PolicyAssertion, ...] = ()
+    policy_keys: PolicyKeys = dc.field(default_factory=PolicyKeys)
 
 
 @dc.dataclass(frozen=True)
@@ -106,7 +117,9 @@ def load_config(
     ov = overrides or ConfigOverrides()
     config_path = discover_config(path)
     data = _read_tool_config(config_path)
-    packages = _parse_packages(data, config_path, package=ov.package, root=ov.root)
+    packages, packages_key = _parse_packages(
+        data, config_path, package=ov.package, root=ov.root
+    )
     groups = _parse_groups(data, config_path)
     ignores = _parse_ignores(data, config_path)
 
@@ -149,6 +162,16 @@ def load_config(
         show_ignored=ov.show_ignored,
         show_coverage=ov.show_coverage,
         fail_on_unmatched_ignore=ov.fail_on_unmatched_ignore,
+        assertions=parse_assertions(
+            data, config_path, default_rule_id=policy.default_rule_id
+        ),
+        policy_keys=PolicyKeys(
+            packages_key,
+            external_scope_key(
+                is_configured="include_external_packages" in data,
+                override=ov.include_external_packages,
+            ),
+        ),
     )
 
 
@@ -251,20 +274,21 @@ def _parse_packages(
     *,
     package: str | None,
     root: Path | None,
-) -> tuple[PackageRoot, ...]:
-    """Return the package roots from CLI overrides, package tables or root names."""
+) -> tuple[tuple[PackageRoot, ...], str]:
+    """Return the package roots with the option or TOML key that declared them."""
     cli_package = _parse_package_from_cli_args(package, root, path)
     if cli_package is not None:
-        return cli_package
+        return cli_package, "--package"
     configured = data.get("package")
     if configured is None:
-        return _parse_root_packages(data, path)
-    return tuple(
+        return _parse_root_packages(data, path), "tool.hecate.root_packages"
+    key = "tool.hecate.package"
+    tables = _read_table_list(configured, key=key, path=path)
+    packages = tuple(
         _parse_package_table_item(item, index, path)
-        for index, item in enumerate(
-            _read_table_list(configured, key="tool.hecate.package", path=path)
-        )
+        for index, item in enumerate(tables)
     )
+    return packages, key
 
 
 def _parse_group_item(

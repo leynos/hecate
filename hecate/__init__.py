@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from .assertions import AssertionResult
 from .checker import ArchitectureCheckResult, check_architecture
 from .cli import main
 from .config import ConfigOverrides, HecateConfig, load_policy
@@ -17,6 +18,7 @@ __all__ = [
     "ArchitectureCheckResult",
     "ArchitectureViolation",
     "ArchitectureWarning",
+    "AssertionResult",
     "ConfigOverrides",
     "HecateConfig",
     "Path",

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from .documented_examples import literal_examples
+from .documented_examples import assertion_examples, literal_examples
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -75,14 +75,27 @@ def test_invalid_example_section_fails(
 
 @pytest.mark.parametrize("fence", ["~~~", "```", "~~~~", "````"])
 @pytest.mark.parametrize("spaces", range(4))
-def test_unmarked_extra_fence_fails(tmp_path: Path, fence: str, spaces: int) -> None:
-    """An extra example must not bypass validation after both expected ones."""
+@pytest.mark.parametrize(
+    "section",
+    [
+        (literal_examples, "## Policy assertions"),
+        (assertion_examples, "## Import outcome states"),
+    ],
+    ids=["literal-imports", "policy-assertions"],
+)
+def test_unmarked_extra_fence_fails(
+    tmp_path: Path,
+    section: tuple[cabc.Callable[[Path], dict[str, str]], str],
+    fence: str,
+    spaces: int,
+) -> None:
+    """An extra example at a section's end must not bypass validation."""
+    load, heading = section
     guide = Path(__file__).resolve().parents[2] / "docs" / "users-guide.md"
     changed = tmp_path / "guide.md"
     delimiter = " " * spaces + fence
     block = f"{delimiter}python\nprint(42)\n{delimiter}\n\n"
-    heading = "## Import outcome states"
     text = guide.read_text(encoding="utf-8")
     changed.write_text(text.replace(heading, block + heading, 1), encoding="utf-8")
     with pytest.raises(ValueError, match="Unmarked fence"):
-        literal_examples(changed)
+        load(changed)
