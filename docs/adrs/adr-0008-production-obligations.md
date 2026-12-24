@@ -66,6 +66,14 @@ returns something unsuitable, and code after them was evidence although it
 never runs. The analysis therefore examines what a scanned function returns,
 and what `__aenter__` and `__aexit__` give Python to await.
 
+A decorator or a metaclass can put something else in a definition's place.
+Doubting every class decorator would have made each dataclass method `unknown`,
+so a short list names those that keep a class as it is. A decorator from
+outside the scan cannot return a scanned function it was never given, so only a
+scanned one casts doubt on where a function's name leads. This applies to the
+root of an obligation too, because the search would otherwise start in a body
+that production never runs.
+
 A result can wait in a local name until its use. That holds only while one
 assignment identifies it. In any other case the value counts as passed on, so
 `manager = worker() if enabled else nullcontext()` leads to `unknown`.

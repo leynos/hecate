@@ -8,6 +8,7 @@ the second is unknown, and the first unsettled step says why.
 
 from __future__ import annotations
 
+import dataclasses as dc
 import typing as typ
 
 from .call_conditions import condition_keys
@@ -84,7 +85,10 @@ def _evaluate(resolver: Resolver, obligation: Obligation, mode: Mode | None) -> 
     if stale is not None:
         return _unmatched(stale)
     goal = Goal(target, obligation.action, obligation.max_depth)
-    return _decide(goal, root, resolver, mode)
+    finding = _decide(goal, root, resolver, mode)
+    if resolver.is_replaceable(obligation.root):
+        return _doubted(finding, obligation.root)
+    return finding
 
 
 def _decide(
@@ -104,6 +108,14 @@ def _decide(
             return _obstructed(obstacle, possible, goal)
     without_mode = search_paths(CallGraph(resolver, None), root, goal, settled=True)
     return _excluded(without_mode, possible)
+
+
+def _doubted(finding: Finding, root: str) -> Finding:
+    """Return an undecided finding for a root that may be another function."""
+    if finding.outcome is ObligationOutcome.UNKNOWN:
+        return finding
+    detail = f"{root} may not name the function that this source defines"
+    return dc.replace(finding, outcome=ObligationOutcome.UNKNOWN, detail=detail)
 
 
 def _unmatched(detail: str) -> Finding:

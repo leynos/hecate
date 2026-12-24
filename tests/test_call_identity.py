@@ -63,6 +63,13 @@ def run(x): Service()
             ),
             "evidenced",
         ),
+        (
+            (
+                "made = object.__new__(cls)\ndef look():\n    nonlocal made, cls\n"
+                "    return made\nlook()\nreturn made"
+            ),
+            "evidenced",
+        ),
     ],
 )
 def test_allocator_returns_only_what_it_certainly_made(

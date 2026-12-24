@@ -19,6 +19,7 @@ from hecate.scope_names import (
     declared_names,
     header_parts,
     own_nodes,
+    rebound_names,
 )
 from hecate.settled_names import SettledNames
 
@@ -154,6 +155,16 @@ def test_declarations_are_listed_by_kind() -> None:
     nodes = [*ast.walk(ast.parse("global a, b\nnonlocal c"))]
     assert declared_names(nodes, (ast.Global,)) == {"a", "b"}, "two globals"
     assert declared_names(nodes, (ast.Nonlocal,)) == {"c"}, "one nonlocal"
+
+
+def test_nested_scope_rebinds_only_what_it_binds() -> None:
+    """Declaring a name ``nonlocal`` in order to read it changes nothing."""
+    source = (
+        "def f(a, b, c):\n    c = 1\n    def look():\n        nonlocal a\n        a\n"
+        "    def swap():\n        nonlocal b\n        b = 1\n        d = 2\n"
+    )
+    (function,) = ast.parse(source).body
+    assert rebound_names(function) == {"b"}, "only one name is bound again"
 
 
 def test_binding_lasts_as_long_as_its_region(tmp_path: Path) -> None:

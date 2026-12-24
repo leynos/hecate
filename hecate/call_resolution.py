@@ -84,6 +84,30 @@ class Resolver:
             The definition, or ``None`` when the name identifies none or
             several.
         """
+        # A definition inside a branch is still the only one.
+        found = [ref for ref in self._named(qualified) if not isinstance(ref, Opaque)]
+        if len(found) == 1 and isinstance(found[0], FunctionInfo | ClassInfo):
+            return found[0]
+        return None
+
+    def is_replaceable(self, qualified: str) -> bool:
+        """Return whether a configured name may lead to something else.
+
+        Parameters
+        ----------
+        qualified : str
+            The dotted name from the configuration.
+
+        Returns
+        -------
+        bool
+            ``True`` when a decorator, an assignment or a metaclass may put
+            something else in the place of the definition.
+        """
+        return any(isinstance(ref, Opaque) for ref in self._named(qualified))
+
+    def _named(self, qualified: str) -> list[Ref]:
+        """Return everything that a configured dotted name may identify."""
         parts = qualified.split(".")
         for size in range(len(parts) - 1, 0, -1):
             module = ".".join(parts[:size])
@@ -91,16 +115,9 @@ class Resolver:
                 expression: ast.expr = ast.Name(parts[size], ast.Load())
                 for part in parts[size + 1 :]:
                     expression = ast.Attribute(expression, part, ast.Load())
-                # A definition inside a branch is still the only one.
-                refs = [
-                    ref
-                    for ref in self.resolve(expression, Scope(module))
-                    if ref != UNBOUND and not isinstance(ref, Opaque)
-                ]
-                if len(refs) == 1 and isinstance(refs[0], FunctionInfo | ClassInfo):
-                    return refs[0]
-                return None
-        return None
+                refs = self.resolve(expression, Scope(module))
+                return [ref for ref in refs if ref != UNBOUND]
+        return []
 
     def resolve(self, expression: ast.expr, scope: Scope) -> tuple[Ref, ...]:
         """Return each definition an expression may name.

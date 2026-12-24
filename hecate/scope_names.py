@@ -297,6 +297,32 @@ def declared_names(
     return {name for node in nodes if isinstance(node, kinds) for name in node.names}
 
 
+def rebound_names(function: ast.AST) -> set[str]:
+    """Return the names of a function that a scope nested in it binds again.
+
+    Parameters
+    ----------
+    function : ast.AST
+        The function's definition.
+
+    Returns
+    -------
+    set[str]
+        The names that a nested scope both declares ``nonlocal`` and binds.
+    """
+    nested = [
+        node
+        for node in ast.walk(function)
+        if isinstance(node, _DEFINITIONS) and node is not function
+    ]
+    return {
+        name
+        for scope in nested
+        for name, _ in scope_bindings(scope.body)
+        if name in declared_names(own_nodes(scope.body), (ast.Nonlocal,))
+    }
+
+
 def imported_names(node: ast.Import | ast.ImportFrom) -> list[str]:
     """Return every name that an import statement binds.
 

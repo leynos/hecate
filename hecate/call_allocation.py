@@ -16,6 +16,7 @@ from .scope_names import (
     declared_names,
     own_nodes,
     parameters,
+    rebound_names,
     returned_values,
     scope_bindings,
 )
@@ -103,7 +104,8 @@ def _class_name(allocator: FunctionInfo) -> str | None:
 
 def _shared_names(allocator: FunctionInfo) -> set[str]:
     """Return the names that code outside the allocator's own body can rebind."""
-    return declared_names(ast.walk(allocator.node), (ast.Global, ast.Nonlocal))
+    own = own_nodes(allocator.node.body)
+    return declared_names(own, (ast.Global,)) | rebound_names(allocator.node)
 
 
 def _is_builtin(ref: Ref) -> bool:

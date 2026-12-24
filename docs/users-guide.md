@@ -358,7 +358,8 @@ not count.
 
 `unknown = "error"` is the default. Use `unknown = "warn"` to report an
 undecided obligation without failing the check. Each `missing` or `unknown`
-line names the root, the action, the mode and the nearest step responsible.
+line names the root, the action, the mode and the nearest step responsible, or
+says that the root itself is in doubt.
 
 Pass `--show-evidence` to print the path behind each satisfied obligation, with
 the file and line of every step. JSON output always includes it.
@@ -402,7 +403,10 @@ applies to a `match` pattern that the source does not decide.
   `dataclass`, `total_ordering`, `enum.unique`, `typing.final` and
   `runtime_checkable`. Any other decorator, or a scanned metaclass, may replace
   the class, so uses of it and of its subclasses are `unknown`. So is a call to
-  a function with a scanned decorator, which may return another function.
+  a function with a scanned decorator, which may return another function. An
+  obligation whose root may be replaced in any of these ways, or by an assigned
+  attribute, is `unknown`. A decorator from outside the scan does not cast
+  doubt on a root.
 - Assigned attributes. `worker.start = quiet` may hide any method called
   `start`, so calls to one become `unknown`. So may `del`, `setattr()`,
   `delattr()`, their special methods and an item of `__dict__` or `vars()`, if

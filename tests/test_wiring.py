@@ -75,6 +75,65 @@ def test_name_that_matches_nothing_is_unmatched(
     assert found == ("unmatched", detail), result
 
 
+_ROOTS = """
+import functools
+from other import command
+def target(): ...
+def idle(): ...
+def silence(function): return idle
+@silence
+def hushed(): target()
+@silence
+def empty(): ...
+@command
+def outside(): target()
+@functools.cache
+def cached(): target()
+class Plain:
+    def run(self): target()
+    @silence
+    def hushed(self): target()
+@silence
+class Swapped:
+    def run(self): target()
+class Patched:
+    def go(self): target()
+Patched.go = idle
+"""
+
+
+@pytest.mark.parametrize(
+    ("root", "expected"),
+    [
+        ("outside", "evidenced"),
+        ("cached", "evidenced"),
+        ("Plain.run", "evidenced"),
+        ("hushed", "unknown"),
+        ("empty", "unknown"),
+        ("Plain.hushed", "unknown"),
+        ("Swapped.run", "unknown"),
+        ("Patched.go", "unknown"),
+    ],
+)
+def test_root_that_may_be_replaced_proves_nothing(
+    tmp_path: Path, root: str, expected: str
+) -> None:
+    """The entry point's name may lead to another body than the one it names."""
+    program = analyse(tmp_path, _ROOTS)
+    obligation = dc.replace(_WIRED, root=f"app.{root}")
+    (result,) = evaluate_obligations((obligation,), program.index, program.origins)
+    assert result.finding.outcome.value == expected, result.finding
+
+
+def test_replaced_root_keeps_the_path_it_would_have(tmp_path: Path) -> None:
+    """The report says what is in doubt, and still shows what was found."""
+    program = analyse(tmp_path, _ROOTS)
+    obligation = dc.replace(_WIRED, root="app.hushed")
+    (result,) = evaluate_obligations((obligation,), program.index, program.origins)
+    assert "app.hushed may not name the function" in result.finding.detail, result
+    assert [step.callee for step in result.finding.path] == ["app.target"], result
+
+
 def test_each_mode_is_decided_separately(tmp_path: Path) -> None:
     """One obligation gives one result for each mode, in declared order."""
     modes = (_mode("on", "x", value=True), _mode("off", "x", value=False))
