@@ -15,7 +15,7 @@ import typing as typ
 from .call_index import ClassInfo, FunctionInfo
 from .call_protocols import special_methods
 from .call_refs import InstanceRef, Opaque
-from .call_sites import LATER_USES, CallSite, Reach, Use
+from .call_sites import EXIT_USES, LATER_USES, CallSite, Reach, Use
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -155,6 +155,27 @@ class SiteRecorder:
             # class outside the scan, as when Thread.start() calls run().
             for hook in self._resolver.hierarchy.hooks:
                 self.append(hook, Use.REFER, node)
+
+    def mention(
+        self, refs: cabc.Iterable[Ref], use: Use, node: ast.Name | ast.Attribute
+    ) -> None:
+        """Add what a value may be when no single call explains it.
+
+        Parameters
+        ----------
+        refs : cabc.Iterable[Ref]
+            Everything that the value may be.
+        use : Use
+            What the function does with the value.
+        node : ast.Name | ast.Attribute
+            The expression to report.
+        """
+        with self.certainty(is_settled=False):
+            for ref in refs:
+                if isinstance(ref, FunctionInfo | ClassInfo):
+                    self.append(ref, Use.REFER, node)
+                elif isinstance(ref, InstanceRef) and use in EXIT_USES:
+                    self.append(ref.cls, use, node)
 
     def append(
         self, callee: FunctionInfo | ClassInfo | None, use: Use, node: ast.expr

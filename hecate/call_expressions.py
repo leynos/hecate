@@ -12,13 +12,12 @@ import contextlib
 import typing as typ
 
 from .call_conditions import evaluate, links, typing_guards
-from .call_index import ClassInfo, FunctionInfo
-from .call_kinds import is_always_true
 from .call_partials import whole_call
 from .call_recording import SiteRecorder
-from .call_refs import ExternalRef, InstanceRef, Scope
-from .call_sites import ANY_OUTCOME, EXIT_USES, Reach, Use
+from .call_refs import ExternalRef, Scope
+from .call_sites import ANY_OUTCOME, Reach, Use
 from .call_syntax import argument_uses
+from .held_calls import gives_true_value, held_call, later_uses
 from .known_callables import EXITS
 from .obligations import Branch
 from .scope_names import defaults, own_nodes
@@ -27,9 +26,11 @@ from .settled_names import SettledNames
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
+    from .call_index import FunctionInfo
     from .call_refs import Ref
     from .call_resolution import Resolver
     from .call_sites import CallSite, Outcome
+    from .held_calls import HeldCall
 
 #: Uses that run methods of the value, which can raise.
 _RAISING_USES = frozenset({Use.AWAIT, Use.ENTER, Use.ENTER_ASYNC, Use.ITERATE})
@@ -62,19 +63,21 @@ class ExpressionWalker:
         ends: cabc.Callable[[CallSite], Outcome],
     ) -> None:
         """Start at the top of ``function`` with nothing recorded."""
+        self._raises: list[Reach] = []
+        self._recorder = SiteRecorder(resolver)
+        self._names = SettledNames(resolver, function)
         self._resolver = resolver
         self._function = function
         self._scope = Scope(function.module, function)
         guards = typing_guards(own_nodes(function.node.body), resolver, self._scope)
         self._assumed = {**guards, **assumed}
         self._ends = ends
-        self._raises: list[Reach] = []
-        self._recorder = SiteRecorder(resolver)
-        self._names = SettledNames(resolver, function)
         #: Whether the walk only uses values that it has evaluated already.
         self._is_using = False
-
-    # Paths. The recorder holds how surely control gets to the current position.
+        # The held calls whose later use the walk is following, and the
+        # expressions whose evaluation never gives a value.
+        self._followed: set[ast.Call] = set()
+        self._valueless: set[ast.expr] = set()
 
     @contextlib.contextmanager
     def _path(
@@ -107,8 +110,6 @@ class ExpressionWalker:
             yield
         self._raises = outer
 
-    # Expressions.
-
     def _each(self, expressions: cabc.Iterable[ast.expr]) -> None:
         """Walk expressions whose values are passed on."""
         for expression in expressions:
@@ -129,7 +130,12 @@ class ExpressionWalker:
 
     def _expression(self, node: ast.expr, use: Use) -> None:
         """Walk one expression, and note that using its value can raise."""
+        entry = self._recorder.reach
+        if self._is_using and node in self._valueless:
+            self._limit(Reach.NO)
         self._dispatch(node, use)
+        if not self._is_using and self._recorder.reach is Reach.NO is not entry:
+            self._valueless.add(node)
         if use in _RAISING_USES:
             self._may_raise()
 
@@ -150,6 +156,15 @@ class ExpressionWalker:
         outer, self._is_using = self._is_using, is_using
         yield
         self._is_using = outer
+
+    @contextlib.contextmanager
+    def _within(self, scope: Scope) -> cabc.Iterator[None]:
+        """Read names as another scope does, which settles none of them here."""
+        outer, self._scope = self._scope, scope
+        is_own = scope.function is self._function
+        with self._recorder.certainty(is_settled=is_own):
+            yield
+        self._scope = outer
 
     def _dispatch(self, node: ast.expr, use: Use) -> None:
         """Dispatch one expression."""
@@ -186,15 +201,18 @@ class ExpressionWalker:
             name, made = callee.name, callee.made
         whole, bound = whole_call(node, made)
         pairs = [*argument_uses(whole, {name}, use)]
-        if not self._is_using:
+        if self._is_using:
+            pairs = later_uses(pairs, [*argument_uses(whole, {name}, Use.KEEP)])
+        else:
             # Making a partial already evaluated what it binds.
             self._evaluate(pair for pair in pairs if pair[0] not in bound)
         # The callee gets them all at once, so none can keep it from another.
         exits = [self._recorder.reach]
         for argument, later in pairs:
-            is_settled = bound.get(argument, self._scope) == self._scope
-            certainty = self._recorder.certainty(is_settled=is_settled)
-            with self._path(exits, is_settled=True), certainty:
+            scope = bound.get(argument, self._scope)
+            certainty = self._recorder.certainty(is_settled=scope is not None)
+            within = self._within(scope or self._scope)
+            with self._path(exits, is_settled=True), certainty, within:
                 self._consume(argument, later)
         self._recorder.reach = min(exits)
 
@@ -278,18 +296,11 @@ class ExpressionWalker:
             stops = isinstance(test.op, ast.Or)
             if stops in found or None not in found:
                 return stops if stops in found else not stops
-        elif self._is_true_result(test):
+        elif self._names.covers(test) and gives_true_value(
+            test, self._scope, self._resolver
+        ):
             return True
         return evaluate(test, self._assumed)
-
-    def _is_true_result(self, value: ast.expr) -> bool:
-        """Return whether a value comes from one call that gives a true one."""
-        value = value.value if isinstance(value, ast.NamedExpr) else value
-        call, scope = self._held_call(value) or (value, self._scope)
-        if not isinstance(call, ast.Call) or not self._names.covers(value):
-            return False
-        refs = self._resolver.resolve(call.func, scope)
-        return is_always_true(refs, self._resolver)
 
     def _compare(self, node: ast.Compare, _use: Use) -> None:
         """Walk operands, which a chain skips after a false comparison."""
@@ -345,28 +356,26 @@ class ExpressionWalker:
         elif not isinstance(node.ctx, ast.Load):
             self._names.assign(node.id)
             return
-        held = self._held_call(node)
+        held = held_call(node, self._scope, self._resolver)
         if held is not None and use is not Use.KEEP:
-            call, scope = held
-            refs = self._resolver.resolve(call.func, scope)
-            self._use(refs, use, node, is_settled=self._names.covers(node))
+            self._use_held(node, held, use)
             return
-        if isinstance(node, ast.Attribute) or not self._is_bound(node):
+        if isinstance(node, ast.Attribute) or not self._names.can_read(node):
             self._may_raise()
-        self._mention(node, use)
+        self._recorder.mention(self._resolver.resolve(node, self._scope), use, node)
 
-    def _mention(self, node: ast.Name | ast.Attribute, use: Use) -> None:
-        """Record what a value may be when no single call explains it."""
-        with self._recorder.certainty(is_settled=False):
-            for ref in self._resolver.resolve(node, self._scope):
-                if isinstance(ref, FunctionInfo | ClassInfo):
-                    self._recorder.append(ref, Use.REFER, node)
-                elif isinstance(ref, InstanceRef) and use in EXIT_USES:
-                    self._recorder.append(ref.cls, use, node)
-
-    def _is_bound(self, node: ast.Name) -> bool:
-        """Return whether a name certainly has some value here."""
-        return node in self._resolver.index.shadowed or self._names.is_bound(node.id)
+    def _use_held(self, node: ast.expr, held: HeldCall, use: Use) -> None:
+        """Use the result of an earlier call, and what that call received."""
+        call, scope = held
+        refs = self._resolver.resolve(call.func, scope)
+        is_settled = self._names.covers(node)
+        if len(refs) == 1 and call not in self._followed:
+            self._followed.add(call)
+            certainty = self._recorder.certainty(is_settled=is_settled)
+            with certainty, self._within(scope), self._using(is_using=True):
+                self._arguments(call, refs[0], use)
+            self._followed.discard(call)
+        self._use(refs, use, node, is_settled=is_settled)
 
     def _holds(self, target: ast.Name, value: ast.expr) -> bool:
         """Return whether every use of a name leads back to one call."""
@@ -374,17 +383,6 @@ class ExpressionWalker:
         # runs its body would go unnoticed.
         held = self._resolver.locals(self._function).get(target.id)
         return held is value and isinstance(value, ast.Call)
-
-    def _held_call(self, node: ast.expr) -> tuple[ast.Call, Scope] | None:
-        """Return the call whose result a name holds, and where it was made."""
-        index = self._resolver.index
-        if not isinstance(node, ast.Name) or node in index.shadowed:
-            return None
-        match self._resolver.binding(node.id, self._function):
-            case (function, ast.Call() as call):
-                return call, Scope(function.module, function)
-            case _:
-                return None
 
 
 _EXPRESSIONS: dict[typ.Any, cabc.Callable[[ExpressionWalker, typ.Any, Use], None]] = {

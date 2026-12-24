@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import ast
 import typing as typ
+from itertools import starmap
 
 from .call_refs import ExternalRef, Made, Opaque
 from .call_supply import is_outside
+from .decorator_forms import only_configures
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -28,8 +30,10 @@ TRANSPARENT = frozenset({
     "typing.final",
     "typing.override",
 })
+#: The one of these that is called with a function other than the definition.
+_WRAPS = "functools.wraps"
 #: Function decorators that never return another function they receive.
-_KEEPING_FUNCTIONS = TRANSPARENT | {"functools.wraps"}
+_KEEPING_FUNCTIONS = TRANSPARENT | {_WRAPS}
 #: Class decorators that return the class with every method it defines.
 _KEEPING_DECORATORS = frozenset({
     "dataclasses.dataclass",
@@ -38,6 +42,8 @@ _KEEPING_DECORATORS = frozenset({
     "typing.final",
     "typing.runtime_checkable",
 })
+#: What reading a property's attribute gives, as in ``@size.setter``.
+_ACCESSORS = frozenset({"getter", "setter", "deleter"})
 
 
 def decorator_names(
@@ -57,14 +63,20 @@ def decorator_names(
     Yields
     ------
     str | None
-        The name outside the scan, with ``()`` for what a call to it made, or
-        ``None`` for any other decorator.
+        The name outside the scan, or ``None`` for any other decorator. A name
+        with ``()`` stands for what a call to it made. That includes a call
+        which decorates its own argument, as ``cache(other)`` does.
     """
     for decorator in node.decorator_list:
         target = decorator.func if isinstance(decorator, ast.Call) else decorator
         match resolve(target, scope):
             case (ExternalRef(name=name, made=None),):
-                yield name
+                is_direct = not isinstance(decorator, ast.Call) or only_configures(
+                    name, decorator, lambda value: resolve(value, scope)
+                )
+                yield name if is_direct else f"{name}()"
+            case (Opaque(attribute=str() as name, made=None),) if name in _ACCESSORS:
+                yield f"builtins.property.{name}"
             case (
                 ExternalRef(made=Made(maker=maker)) | Opaque(made=Made(maker=maker)),
             ):
@@ -92,12 +104,18 @@ def replaces_function(node: FunctionNode, scope: Scope, resolve: Resolve) -> boo
         ``True`` when the scan holds a decorator or does not identify it, and
         when one from outside receives something scanned.
     """
+
+    def is_replacing(decorator: ast.expr, name: str | None) -> bool:
+        """Return whether one decorator, of a known name or none, does so."""
+        if name == _WRAPS:
+            # Without its own call, it takes the definition for the original.
+            return not isinstance(decorator, ast.Call)
+        refs = resolve(decorator, scope)
+        return name not in _KEEPING_FUNCTIONS and not is_outside(refs, resolve)
+
     names = decorator_names(node, scope, resolve)
-    return any(
-        name not in _KEEPING_FUNCTIONS
-        and not is_outside(resolve(decorator, scope), resolve)
-        for decorator, name in zip(node.decorator_list, names, strict=True)
-    )
+    pairs = zip(node.decorator_list, names, strict=True)
+    return any(starmap(is_replacing, pairs))
 
 
 def replaces_class(node: ast.ClassDef, scope: Scope, resolve: Resolve) -> bool:

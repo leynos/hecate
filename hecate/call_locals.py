@@ -118,7 +118,8 @@ class LocalNames:
         cls = self._index.classes[function.owner]
         scope = Scope(function.module, function.parent)
         decorators = {*decorator_names(function.node, scope, self._resolve)}
-        if "builtins.staticmethod" in decorators:
+        # A decorator that nothing identifies can pass on anything.
+        if decorators & {"builtins.staticmethod", None}:
             return None
         return cls if "builtins.classmethod" in decorators else InstanceRef(cls)
 

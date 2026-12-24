@@ -18,10 +18,12 @@ from .call_index import (
     CallIndex,
     ClassInfo,
     FunctionInfo,
+    is_inner,
 )
 from .call_locals import LocalNames
 from .call_refs import (
     DISPLAY,
+    LITERAL,
     PARTIAL,
     UNBOUND,
     ExternalRef,
@@ -87,13 +89,14 @@ class Resolver:
             several.
         """
         # A definition inside a branch is still the only one.
-        found = [ref for ref in self._named(qualified) if not isinstance(ref, Opaque)]
+        refs = [ref for ref in self._named(qualified) if ref != UNBOUND]
+        found = [ref for ref in refs if not isinstance(ref, Opaque)]
         if len(found) == 1 and isinstance(found[0], FunctionInfo | ClassInfo):
             return found[0]
         return None
 
     def is_replaceable(self, qualified: str) -> bool:
-        """Return whether a configured name may lead to something else.
+        """Return whether a configured name may lead to something else or nowhere.
 
         Parameters
         ----------
@@ -104,9 +107,11 @@ class Resolver:
         -------
         bool
             ``True`` when a decorator, an assignment or a metaclass may put
-            something else in the place of the definition.
+            something else in the place of the definition, or a branch may
+            leave the name without one.
         """
-        return any(isinstance(ref, Opaque) for ref in self._named(qualified))
+        refs = self._named(qualified)
+        return UNBOUND in refs or any(isinstance(ref, Opaque) for ref in refs)
 
     def _named(self, qualified: str) -> list[Ref]:
         """Return everything that a configured dotted name may identify."""
@@ -117,8 +122,7 @@ class Resolver:
                 expression: ast.expr = ast.Name(parts[size], ast.Load())
                 for part in parts[size + 1 :]:
                     expression = ast.Attribute(expression, part, ast.Load())
-                refs = self.resolve(expression, Scope(module))
-                return [ref for ref in refs if ref != UNBOUND]
+                return [*self.resolve(expression, Scope(module))]
         return []
 
     def resolve(self, expression: ast.expr, scope: Scope) -> tuple[Ref, ...]:
@@ -150,25 +154,32 @@ class Resolver:
         """Dispatch on the form of the expression."""
         if isinstance(expression, _LITERALS):
             is_plain = isinstance(expression, ast.Constant | ast.JoinedStr)
-            return (ExternalRef("literal") if is_plain else DISPLAY,)
+            return (LITERAL if is_plain else DISPLAY,)
         match expression:
             case ast.Name(id=name):
-                is_shadowed = expression in self.index.shadowed
-                return (Opaque(),) if is_shadowed else self._name(name, scope)
+                is_own = is_inner(self.index, expression)
+                return (Opaque(),) if is_own else self._name(name, scope)
             case ast.Attribute(value=value, attr=attr):
                 return tuple(
                     found
                     for base in self.resolve(value, scope)
                     for found in self._attribute(base, attr)
                 )
-            case ast.Call(func=func, args=arguments):
-                refs = self.resolve(func, scope)
-                if arguments and refs == PARTIAL:
-                    inner = self.resolve(arguments[0], scope)
-                    return tuple(_bound(ref, expression, scope) for ref in inner)
-                return tuple(self._result(ref, expression, scope) for ref in refs)
+            case ast.Call():
+                return self._called(expression, scope)
+            case ast.BinOp(left=left, right=right):
+                refs = {*self.resolve(left, scope), *self.resolve(right, scope)}
+                return (LITERAL if refs == {LITERAL} else Opaque(),)
             case _:
                 return (Opaque(),)
+
+    def _called(self, call: ast.Call, scope: Scope) -> tuple[Ref, ...]:
+        """Return everything that a call may give."""
+        refs = self.resolve(call.func, scope)
+        if call.args and refs == PARTIAL:
+            inner = self.resolve(call.args[0], scope)
+            return tuple(_bound(ref, call, scope) for ref in inner)
+        return tuple(self._result(ref, call, scope) for ref in refs)
 
     def _result(self, callee: Ref, call: ast.Call, scope: Scope) -> Ref:
         """Return what calling something gives, if that is surely an instance."""
@@ -261,7 +272,9 @@ class Resolver:
             case ModuleRef(name=module):
                 return self._symbol(module, attr) or (Opaque(attr),)
             case ExternalRef(name=name):
-                return (ExternalRef(f"{name}.{attr}"),)
+                # Without the object there is no attribute either.
+                is_absent = base == UNBOUND
+                return (base if is_absent else ExternalRef(f"{name}.{attr}"),)
             case ClassInfo() | InstanceRef():
                 cls = base.cls if isinstance(base, InstanceRef) else base
                 method = self.hierarchy.method(cls, attr)

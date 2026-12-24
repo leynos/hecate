@@ -407,7 +407,15 @@ applies to a `match` pattern that the source does not decide.
   the class, so uses of it and of its subclasses are `unknown`. So is a call to
   a function with a scanned decorator, which may return another function. An
   obligation whose root may be replaced in any of these ways, or by an assigned
-  attribute, is `unknown`.
+  attribute, is `unknown`. So is one whose root is bound only inside a branch,
+  a loop or a `try` statement, because the name may not exist.
+- The form of a decorator. `@lru_cache` and `@lru_cache(maxsize=128)` keep the
+  function below them, but `@lru_cache(other)` caches `other` and calls that
+  instead. The same goes for the other standard decorators, such as
+  `@staticmethod(other)`. Hecate takes `maxsize` for a number unless it
+  identifies a scanned function or class there. A name that the class body
+  binds before the decorator, such as its own `staticmethod`, is not the
+  built-in one.
 - Decorators from outside the scan. One casts doubt on a root only if it
   receives something scanned or unidentified, as in `@choose(other)`, because
   it could return that instead. `@app.command(name="run")` is fine. Hecate
@@ -425,6 +433,9 @@ applies to a `match` pattern that the source does not decide.
 - Coroutines when awaited or scheduled, generators when iterated, and context
   managers when entered. Calling one without that step does not run its body.
   The same holds for a generator expression that nothing iterates.
+- Runners such as `asyncio.wait_for()`, which run their argument only once
+  something awaits the result. Holding that result in a name first changes
+  nothing: `await held` runs the argument then.
 - The result that a statement needs. `await`, `with` and iteration raise if a
   scanned function certainly returns something unsuitable, or never returns, so
   the code after them is unreachable, and an `await` or `enter` action is not

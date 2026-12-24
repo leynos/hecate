@@ -15,8 +15,8 @@ from hecate.call_refs import Opaque, Scope
 from hecate.call_resolution import Resolver
 from hecate.call_sites import Use
 from hecate.call_supply import is_outside
+from hecate.inner_names import class_body_uses, comprehension_names
 from hecate.scope_names import (
-    comprehension_names,
     declared_names,
     header_parts,
     own_nodes,
@@ -172,6 +172,28 @@ def test_comprehension_owns_its_targets(source: str, columns: list[int]) -> None
     names = comprehension_names(ast.parse(source))
     found = sorted(name.col_offset for name in names if name.id == "a")
     assert found == columns, source
+
+
+@pytest.mark.parametrize(
+    ("body", "lines"),
+    [
+        ("a", []),
+        ("a = 1\na", [2]),
+        ("a\na = 1", []),
+        ("@a\ndef a(): ...", []),
+        ("def a(): ...\n@a.setter\ndef a(b=a): ...", [2, 3]),
+        ("import a\nclass b(a): ...", [2]),
+        ("for a in b:\n    a", [2]),
+        ("a = 1\ndef b(): a", []),
+        ("a: int\na", []),
+        ("b = lambda a: a\na", []),
+    ],
+)
+def test_class_reads_what_it_has_bound(body: str, lines: list[int]) -> None:
+    """A name belongs to the class only after the class binds it."""
+    names = class_body_uses(ast.parse(body).body)
+    found = sorted(name.lineno for name in names if name.id == "a")
+    assert found == lines, body
 
 
 def test_declarations_are_listed_by_kind() -> None:

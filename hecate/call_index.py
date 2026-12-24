@@ -12,9 +12,9 @@ import dataclasses as dc
 import typing as typ
 
 from .call_stores import Source, Store, attribute_stores, method_sources
+from .inner_names import class_body_uses, comprehension_names
 from .scope_names import (
     branch_names,
-    comprehension_names,
     own_nodes,
     scope_bindings,
     statement_names,
@@ -122,6 +122,8 @@ class CallIndex:
         The function that evaluates each expression inside one.
     shadowed : set[ast.Name]
         The names that a comprehension binds for itself.
+    class_uses : set[ast.Name]
+        The names in a class body that the class has bound by then.
     rebound : set[str]
         Module names whose value depends on control flow or on a call.
     conditional : set[str]
@@ -138,6 +140,7 @@ class CallIndex:
     sources: dict[str, list[Source]] = dc.field(default_factory=dict)
     scopes: dict[ast.expr, FunctionInfo] = dc.field(default_factory=dict)
     shadowed: set[ast.Name] = dc.field(default_factory=set)
+    class_uses: set[ast.Name] = dc.field(default_factory=set)
     rebound: set[str] = dc.field(default_factory=set)
     conditional: set[str] = dc.field(default_factory=set)
 
@@ -150,6 +153,24 @@ class _Container:
     source: DiscoveredModule
     owner: ClassInfo | None = None
     parent: FunctionInfo | None = None
+
+
+def is_inner(index: CallIndex, name: ast.Name) -> bool:
+    """Return whether a name belongs to a comprehension or a class body.
+
+    Parameters
+    ----------
+    index : CallIndex
+        The index that covers the module.
+    name : ast.Name
+        The use of the name.
+
+    Returns
+    -------
+    bool
+        ``True`` when no function or module binds what the name reads.
+    """
+    return name in index.shadowed or name in index.class_uses
 
 
 def build_call_index(discoveries: tuple[Discovery, ...]) -> CallIndex:
@@ -272,6 +293,7 @@ def _index_class(index: CallIndex, node: ast.ClassDef, container: _Container) ->
         assigned=assigned,
     )
     index.classes[info.name] = info
+    index.class_uses.update(class_body_uses(node.body))
     nested = _Container(
         info.name, container.source, owner=info, parent=container.parent
     )

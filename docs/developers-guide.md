@@ -284,26 +284,31 @@ of them, with help from `call_locals.py` for the names a function binds and
 `call_hierarchy.py` for the bases of a class, which uses `call_order.py` to put
 them in order and `call_allocation.py` to tell whether `__init__` runs.
 `call_decorators.py` names decorators and tells whether one, or a metaclass,
-may put something else in a definition's place, and `call_supply.py` looks for
+may put something else in a definition's place. `decorator_forms.py` tells
+whether a decorator's arguments configure it, and `call_supply.py` looks for
 scanned arguments that an outside decorator could return. `scope_names.py`
-lists what one scope binds and which bindings depend on a branch.
-`call_flow.py` walks a function in statement order, `call_iteration.py` walks
-comprehensions and `yield` expressions, `call_contexts.py` walks its `with`
-statements and `call_expressions.py` its expressions, and together they yield a
-`CallSite` for each reachable use. `call_returns.py` finds the helpers that
-never return, so that nothing after a call to one counts. `call_kinds.py` says
-which use runs a function's body, and `call_protocols.py` which special methods
-a use of a class calls. `call_results.py` decides whether what a function
-returns suits an `await`, a `with` or an iteration, because Python raises there
-otherwise. `call_graph.py` combines them to list the bodies that each site
-runs. The walk evaluates every argument of a call before it uses any of them,
-as Python does, so an argument that raises leaves the others made but not run.
-`call_partials.py` first joins the arguments that `functools.partial` bound.
-`call_syntax.py` picks out the parts of a call or a definition that Python
-evaluates, and `known_callables.py` holds the tables of standard functions that
-run or iterate an argument. `call_recording.py` turns each resolved callee into
-sites, and `settled_names.py` tracks which local bindings must have run before
-a use.
+lists what one scope binds and which bindings depend on a branch, and
+`inner_names.py` finds the names that a comprehension, a lambda or a class body
+reads from its own scope. `call_flow.py` walks a function in statement order,
+`call_iteration.py` walks comprehensions and `yield` expressions,
+`call_contexts.py` walks its `with` statements and `call_expressions.py` its
+expressions, and together they yield a `CallSite` for each reachable use.
+`call_returns.py` finds the helpers that never return, so that nothing after a
+call to one counts. `call_kinds.py` says which use runs a function's body, and
+`call_protocols.py` which special methods a use of a class calls.
+`call_results.py` decides whether what a function returns suits an `await`, a
+`with` or an iteration, because Python raises there otherwise. `call_graph.py`
+combines them to list the bodies that each site runs. The walk evaluates every
+argument of a call before it uses any of them, as Python does, so an argument
+that raises leaves the others made but not run. `call_partials.py` first joins
+the arguments that `functools.partial` bound. `call_syntax.py` picks out the
+parts of a call or a definition that Python evaluates, and `known_callables.py`
+holds the tables of standard functions that run or iterate an argument.
+`call_recording.py` turns each resolved callee into sites, and
+`settled_names.py` tracks which local bindings must have run before a use, with
+help from `erased_names.py` for the names that a statement unbinds again.
+`held_calls.py` follows a name back to the call whose result it holds. A later
+use of that name runs whatever the call did not run when it was made.
 
 These modules share a few types. `call_refs.py` defines `Ref`, which is what an
 expression turns out to name, `Scope`, which says where the expression appears,

@@ -13,12 +13,13 @@ import itertools
 import typing as typ
 
 from .call_refs import PARTIAL, Opaque, Scope
+from .erased_names import erased_names
 from .scope_names import imported_names, parameters, plain_assignment
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-    from .call_index import FunctionInfo, FunctionNode
+    from .call_index import FunctionInfo
     from .call_resolution import Resolver
 
 
@@ -49,7 +50,7 @@ class SettledNames:
         }
         # These have some value, though not always the one the index gives.
         self._assigned = dict(self._bound)
-        self._erased = {*_erased_names(function.node)}
+        self._erased = erased_names(function.node)
 
     @contextlib.contextmanager
     def region(self) -> cabc.Iterator[None]:
@@ -104,9 +105,24 @@ class SettledNames:
         -------
         bool
             ``False`` for a name of another scope, for one that a branch may
-            leave unbound and for one that any statement erases.
+            leave unbound and for one that a statement erases.
         """
         return name not in self._erased and self._is_inside(self._assigned.get(name))
+
+    def can_read(self, node: ast.Name) -> bool:
+        """Return whether one use of a name certainly finds some value.
+
+        Parameters
+        ----------
+        node : ast.Name
+            The use.
+
+        Returns
+        -------
+        bool
+            ``True`` for a bound name, and for one that a comprehension binds.
+        """
+        return node in self._resolver.index.shadowed or self.is_bound(node.id)
 
     def _is_inside(self, region: tuple[int, ...] | None) -> bool:
         """Return whether the walk is still in the region of a binding."""
@@ -132,7 +148,11 @@ class SettledNames:
                 self._resolver.resolve(func, self._scope) == PARTIAL
             ):
                 return self.covers(func) and self.covers(wrapped)
-            case ast.Attribute(value=inner) | ast.Call(func=inner):
+            case (
+                ast.Attribute(value=inner)
+                | ast.Call(func=inner)
+                | ast.NamedExpr(value=inner)
+            ):
                 return self.covers(inner)
             case _:
                 return True
@@ -151,16 +171,6 @@ class SettledNames:
                 function, nested, self._resolver.locals(function)
             )
         return self._is_inside(self._bound.get(name))
-
-
-def _erased_names(function: FunctionNode) -> cabc.Iterator[str]:
-    """Yield names that ``del``, or the end of a handler, leaves unbound."""
-    for node in ast.walk(function):
-        match node:
-            case (
-                ast.Name(id=name, ctx=ast.Del()) | ast.ExceptHandler(name=str() as name)
-            ):
-                yield name
 
 
 def _bound_before(

@@ -98,7 +98,7 @@ class FlowWalker(ContextWalker):
             return
         if isinstance(value, ast.Attribute):
             self._receiver(value)
-        elif self._is_bound(value):
+        elif self._names.can_read(value):
             return
         self._may_raise()
 

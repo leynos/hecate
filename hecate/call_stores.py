@@ -12,7 +12,8 @@ from __future__ import annotations
 import ast
 import typing as typ
 
-from .scope_names import own_nodes, parameters, scope_bindings, shadowed_names
+from .inner_names import shadowed_names
+from .scope_names import own_nodes, parameters, scope_bindings
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc

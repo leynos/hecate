@@ -48,6 +48,8 @@ class ExternalRef:
 #: What a name holds if the branch that binds it did not run. Using it raises
 #: ``NameError``, so it leads nowhere, unlike an ``Opaque`` value.
 UNBOUND = ExternalRef("unbound name")
+#: A number, a string or another constant, or what operators make of some.
+LITERAL = ExternalRef("literal")
 #: A list, tuple, set or dictionary, which can hold something scanned.
 DISPLAY = ExternalRef("display")
 #: What the name of ``functools.partial`` resolves to.
@@ -106,6 +108,9 @@ class Opaque:
     attribute: str | None = None
     made: Made | None = None
 
+
+#: The references that certainly lead to something in the scan.
+SCANNED = (FunctionInfo, ClassInfo, InstanceRef)
 
 type Ref = FunctionInfo | ClassInfo | ModuleRef | ExternalRef | InstanceRef | Opaque
 

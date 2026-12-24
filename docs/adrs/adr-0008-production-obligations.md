@@ -75,7 +75,9 @@ arguments may be something scanned. Methods of an object made outside are
 assumed not to return what the object received when it was made. Otherwise
 `app = App(lifespan=start)` would leave every root that `app` registers
 `unknown`. This applies to the root of an obligation too, because the search
-would otherwise start in a body that production never runs.
+would otherwise start in a body that production never runs. A root that only a
+branch defines is doubted for the same reason. A target there is not, because a
+certain call to it already shows that it exists.
 
 A result can wait in a local name until its use. That holds only while one
 assignment identifies it. In any other case the value counts as passed on, so

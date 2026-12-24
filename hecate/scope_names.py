@@ -17,9 +17,9 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
-_DEFINITIONS = (*_FUNCTIONS, ast.ClassDef)
-_NESTED_SCOPES = (*_DEFINITIONS, ast.Lambda)
-_COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+#: Statements that bind a name to a scope of their own.
+DEFINITIONS = (*_FUNCTIONS, ast.ClassDef)
+_NESTED_SCOPES = (*DEFINITIONS, ast.Lambda)
 _BRANCHING = (
     ast.If,
     ast.For,
@@ -29,8 +29,6 @@ _BRANCHING = (
     ast.Try,
     ast.TryStar,
 )
-
-type _Comprehension = ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
 
 
 def own_nodes(roots: cabc.Iterable[ast.AST]) -> cabc.Iterator[ast.AST]:
@@ -171,7 +169,7 @@ def _bound_by(node: ast.AST) -> tuple[str | None, ast.expr | None]:
     alias = plain_assignment(node)
     if alias is not None:
         return alias[0].id, alias[1]
-    if isinstance(node, _DEFINITIONS):
+    if isinstance(node, DEFINITIONS):
         return _defined_name(node), None
     return bound_name(node), None
 
@@ -211,72 +209,6 @@ def _branching(body: list[ast.stmt]) -> cabc.Iterator[ast.stmt]:
             yield from _branching(statement.body)
 
 
-def shadowed_names(tree: ast.Module) -> cabc.Iterator[ast.Name]:
-    """Yield names that a lambda, comprehension or class body could rebind.
-
-    Parameters
-    ----------
-    tree : ast.Module
-        The module's syntax tree.
-
-    Yields
-    ------
-    ast.Name
-        A use, inside such a scope, of a name that the scope binds.
-    """
-    for scope in ast.walk(tree):
-        bound = _inner_names(scope)
-        for node in ast.walk(scope) if bound else ():
-            if isinstance(node, ast.Name) and node.id in bound:
-                yield node
-
-
-def _inner_names(scope: ast.AST) -> set[str]:
-    """Return the names bound by a scope that is neither module nor function."""
-    if isinstance(scope, ast.Lambda):
-        return {parameter.arg for parameter in parameters(scope.args)}
-    if isinstance(scope, ast.ClassDef):
-        return {name for name, _ in scope_bindings(scope.body)}
-    targets = [
-        node
-        for child in ast.iter_child_nodes(scope)
-        if isinstance(child, ast.comprehension)
-        for node in ast.walk(child.target)
-    ]
-    # ``for a[i] in b`` binds neither ``a`` nor ``i``.
-    return {name for node in targets if (name := bound_name(node)) is not None}
-
-
-def comprehension_names(tree: ast.Module) -> set[ast.Name]:
-    """Return names that a comprehension binds to its own targets.
-
-    Parameters
-    ----------
-    tree : ast.Module
-        The module's syntax tree.
-
-    Returns
-    -------
-    set[ast.Name]
-        The uses with the comprehension's meaning, not the enclosing scope's.
-    """
-    return {
-        name
-        for scope in ast.walk(tree)
-        if isinstance(scope, _COMPREHENSIONS)
-        for name in _own_uses(scope)
-    }
-
-
-def _own_uses(scope: _Comprehension) -> set[ast.Name]:
-    """Return the uses of what one comprehension binds."""
-    bound = _inner_names(scope)
-    # The enclosing scope evaluates the first iterable.
-    inside = {*ast.walk(scope)} - {*ast.walk(scope.generators[0].iter)}
-    names = {node for node in inside if isinstance(node, ast.Name)}
-    return {name for name in names if name.id in bound}
-
-
 def declared_names(
     nodes: cabc.Iterable[ast.AST], kinds: tuple[type[ast.Global | ast.Nonlocal], ...]
 ) -> set[str]:
@@ -313,7 +245,7 @@ def rebound_names(function: ast.AST) -> set[str]:
     nested = [
         node
         for node in ast.walk(function)
-        if isinstance(node, _DEFINITIONS) and node is not function
+        if isinstance(node, DEFINITIONS) and node is not function
     ]
     return {
         name
