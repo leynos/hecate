@@ -12,7 +12,7 @@ import dataclasses as dc
 import enum
 import typing as typ
 
-from .call_decorators import decorator_names
+from .call_decorators import TRANSPARENT, decorator_names
 from .call_index import ClassInfo, FunctionInfo
 from .call_refs import Scope
 from .call_sites import Use
@@ -53,16 +53,6 @@ _CONTEXT_DECORATORS = {
     "contextlib.asynccontextmanager": Kind.ASYNC_CONTEXT,
     "contextlib.contextmanager": Kind.CONTEXT,
 }
-#: Decorators after which calling the name still runs the decorated body.
-_TRANSPARENT_DECORATORS = frozenset({
-    "abc.abstractmethod",
-    "builtins.classmethod",
-    "builtins.staticmethod",
-    "functools.cache",
-    "functools.lru_cache",
-    "typing.final",
-    "typing.override",
-})
 #: The use that runs a body which a plain call only prepares.
 _RUNNING_USES = {
     Kind.COROUTINE: frozenset({Use.AWAIT, Use.SCHEDULE}),
@@ -136,7 +126,7 @@ def kind_of(function: FunctionInfo, resolver: Resolver) -> FunctionKind:
     """
     scope = Scope(function.module, function.parent)
     names = {*decorator_names(function.node, scope, resolver.resolve)}
-    is_transparent = names <= _CONTEXT_DECORATORS.keys() | _TRANSPARENT_DECORATORS
+    is_transparent = names <= _CONTEXT_DECORATORS.keys() | TRANSPARENT
     for name, kind in _CONTEXT_DECORATORS.items():
         if name in names:
             return FunctionKind(kind, is_transparent)

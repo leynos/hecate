@@ -14,6 +14,7 @@ from hecate.call_recording import SiteRecorder
 from hecate.call_refs import Opaque, Scope
 from hecate.call_resolution import Resolver
 from hecate.call_sites import Use
+from hecate.call_supply import is_outside
 from hecate.scope_names import (
     comprehension_names,
     declared_names,
@@ -90,6 +91,29 @@ def test_unknown_class_decorator_or_scanned_metaclass_replaces(tmp_path: Path) -
         if replaces_class(cls.node, Scope("app"), resolver.resolve)
     }
     assert found == {"app.Wrapped", "app.Made"}, found
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("wrap", True),
+        ("wrap(1, key='x')", True),
+        ("wrap(plain).method", True),
+        ("wrap(plain)", False),
+        ("wrap(wrap(plain))", False),
+        ("[plain]", False),
+        ("plain", False),
+        ("Bare()", False),
+        ("unknown", False),
+    ],
+)
+def test_outside_value_may_hold_what_its_maker_received(
+    tmp_path: Path, value: str, *, expected: bool
+) -> None:
+    """Only a method of the made object is taken not to return it."""
+    resolver = _resolver(tmp_path)
+    refs = resolver.resolve(ast.parse(value, mode="eval").body, Scope("app"))
+    assert is_outside(refs, resolver.resolve) is expected, value
 
 
 @pytest.mark.parametrize(

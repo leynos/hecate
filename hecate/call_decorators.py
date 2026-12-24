@@ -9,7 +9,8 @@ from __future__ import annotations
 import ast
 import typing as typ
 
-from .call_refs import ExternalRef, Opaque
+from .call_refs import ExternalRef, Made, Opaque
+from .call_supply import is_outside
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -17,6 +18,18 @@ if typ.TYPE_CHECKING:
     from .call_index import FunctionNode
     from .call_refs import Resolve, Scope
 
+#: Decorators after which calling the name still runs the decorated body.
+TRANSPARENT = frozenset({
+    "abc.abstractmethod",
+    "builtins.classmethod",
+    "builtins.staticmethod",
+    "functools.cache",
+    "functools.lru_cache",
+    "typing.final",
+    "typing.override",
+})
+#: Function decorators that never return another function they receive.
+_KEEPING_FUNCTIONS = TRANSPARENT | {"functools.wraps"}
 #: Class decorators that return the class with every method it defines.
 _KEEPING_DECORATORS = frozenset({
     "dataclasses.dataclass",
@@ -52,7 +65,7 @@ def decorator_names(
         match resolve(target, scope):
             case (ExternalRef(name=name),):
                 yield name
-            case (Opaque(maker=str() as maker),):
+            case (Opaque(made=Made(maker=maker)),):
                 # A method of what this made, as ``app.command`` is.
                 yield f"{maker}()"
             case _:
@@ -74,10 +87,15 @@ def replaces_function(node: FunctionNode, scope: Scope, resolve: Resolve) -> boo
     Returns
     -------
     bool
-        ``True`` when the scan holds a decorator, or does not identify it.
+        ``True`` when the scan holds a decorator or does not identify it, and
+        when one from outside receives something scanned.
     """
-    # A decorator outside the scan knows no other scanned function to return.
-    return None in decorator_names(node, scope, resolve)
+    names = decorator_names(node, scope, resolve)
+    return any(
+        name not in _KEEPING_FUNCTIONS
+        and not is_outside(resolve(decorator, scope), resolve)
+        for decorator, name in zip(node.decorator_list, names, strict=True)
+    )
 
 
 def replaces_class(node: ast.ClassDef, scope: Scope, resolve: Resolve) -> bool:

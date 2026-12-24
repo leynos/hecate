@@ -21,10 +21,12 @@ from .call_index import (
 )
 from .call_locals import LocalNames
 from .call_refs import (
+    DISPLAY,
     PARTIAL,
     UNBOUND,
     ExternalRef,
     InstanceRef,
+    Made,
     ModuleRef,
     Opaque,
     Ref,
@@ -147,7 +149,8 @@ class Resolver:
     def _resolve(self, expression: ast.expr, scope: Scope) -> tuple[Ref, ...]:
         """Dispatch on the form of the expression."""
         if isinstance(expression, _LITERALS):
-            return (ExternalRef("literal"),)
+            is_plain = isinstance(expression, ast.Constant | ast.JoinedStr)
+            return (ExternalRef("literal") if is_plain else DISPLAY,)
         match expression:
             case ast.Name(id=name):
                 is_shadowed = expression in self.index.shadowed
@@ -162,16 +165,19 @@ class Resolver:
                 refs = self.resolve(func, scope)
                 if arguments and refs == PARTIAL:
                     return self.resolve(arguments[0], scope)
-                return tuple(map(self._result, refs))
+                return tuple(self._result(ref, expression, scope) for ref in refs)
             case _:
                 return (Opaque(),)
 
-    def _result(self, callee: Ref) -> Ref:
+    def _result(self, callee: Ref, call: ast.Call, scope: Scope) -> Ref:
         """Return what calling something gives, if that is surely an instance."""
-        if isinstance(callee, ClassInfo) and self.hierarchy.keeps_instance(callee):
-            return InstanceRef(callee)
-        maker = callee.name if isinstance(callee, ExternalRef) else None
-        return Opaque(maker=callee.maker if isinstance(callee, Opaque) else maker)
+        match callee:
+            case ClassInfo() if self.hierarchy.keeps_instance(callee):
+                return InstanceRef(callee)
+            case ExternalRef(name=maker) | Opaque(made=Made(maker=maker)):
+                return Opaque(made=Made(maker, call, scope))
+            case _:
+                return Opaque()
 
     def _name(self, name: str, scope: Scope) -> tuple[Ref, ...]:
         """Resolve a bare name through its enclosing functions, then the module."""
@@ -262,8 +268,8 @@ class Resolver:
                     return (Opaque(attr),)
                 doubt = () if method.is_settled else (Opaque(attr),)
                 return (method.function, *(self._substitute(method.function) or doubt))
-            case Opaque(maker=maker):
-                return (Opaque(attr, maker),)
+            case Opaque(made=made):
+                return (Opaque(attr, made),)
             case _:
                 return (Opaque(attr),)
 

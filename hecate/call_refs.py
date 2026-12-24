@@ -45,6 +45,8 @@ class ExternalRef:
 #: What a name holds if the branch that binds it did not run. Using it raises
 #: ``NameError``, so it leads nowhere, unlike an ``Opaque`` value.
 UNBOUND = ExternalRef("unbound name")
+#: A list, tuple, set or dictionary, which can hold something scanned.
+DISPLAY = ExternalRef("display")
 #: What the name of ``functools.partial`` resolves to.
 PARTIAL = (ExternalRef("functools.partial"),)
 
@@ -63,6 +65,25 @@ class InstanceRef:
 
 
 @dc.dataclass(frozen=True, slots=True)
+class Made:
+    """A call to something outside the scan, whose result is not identified.
+
+    Attributes
+    ----------
+    maker : str
+        The dotted name of the first callable outside the scan.
+    call : ast.Call
+        The call.
+    scope : Scope
+        The scope that evaluates it.
+    """
+
+    maker: str
+    call: ast.Call
+    scope: Scope
+
+
+@dc.dataclass(frozen=True, slots=True)
 class Opaque:
     """A value the source does not identify.
 
@@ -71,13 +92,13 @@ class Opaque:
     attribute : str | None
         The method's name, when the value is a method of an unidentified
         object. It still limits which scanned functions the call could reach.
-    maker : str | None
-        The callable outside the scan that gave the value, or gave the object
-        that it belongs to, such as ``App`` for ``app.command``.
+    made : Made | None
+        The call to something outside the scan that gave the value, or gave the
+        object that it belongs to, such as ``App()`` for ``app.command``.
     """
 
     attribute: str | None = None
-    maker: str | None = None
+    made: Made | None = None
 
 
 type Ref = FunctionInfo | ClassInfo | ModuleRef | ExternalRef | InstanceRef | Opaque

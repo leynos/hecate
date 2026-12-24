@@ -136,6 +136,58 @@ def test_root_that_may_be_replaced_proves_nothing(
     assert result.finding.outcome.value == expected, result.finding
 
 
+_SUPPLIED = """
+import functools
+from other import App, NAME, choose, wrap
+def target(): ...
+def idle(): ...
+def silence(function): return idle
+class Settings: ...
+SIZE = 3
+HOOKS = [idle]
+app = App(lifespan=idle)
+stored = choose(idle)
+nested = choose(stored)
+loop = choose(loop)
+plain = choose(NAME)
+"""
+
+
+@pytest.mark.parametrize(
+    ("decorator", "expected"),
+    [
+        ("choose(idle)", "unknown"),
+        ("choose(replacement=idle)", "unknown"),
+        ("choose(*[idle])", "unknown"),
+        ("choose({'x': (1, idle)})", "unknown"),
+        ("choose(wrap(idle))", "unknown"),
+        ("choose(lambda: idle())", "unknown"),
+        ("choose(HOOKS)", "unknown"),
+        ("choose(Settings())", "unknown"),
+        ("choose(idle)()", "unknown"),
+        ("stored", "unknown"),
+        ("nested", "unknown"),
+        ("app.command(converter=idle)", "unknown"),
+        ("functools.partial(silence)", "unknown"),
+        ("choose()", "evidenced"),
+        ("choose('x', 1, [SIZE, NAME], key=wrap(-1))", "evidenced"),
+        ("plain", "evidenced"),
+        ("loop", "evidenced"),
+        ("app.command", "evidenced"),
+        ("app.command(name=NAME)", "evidenced"),
+        ("functools.lru_cache(maxsize=Settings.size)", "evidenced"),
+    ],
+)
+def test_outside_decorator_can_return_what_it_receives(
+    tmp_path: Path, decorator: str, expected: str
+) -> None:
+    """A factory outside the scan may keep a scanned function it is given."""
+    source = f"{_SUPPLIED}@{decorator}\ndef run(): target()\n"
+    program = analyse(tmp_path, source)
+    (result,) = evaluate_obligations((_WIRED,), program.index, program.origins)
+    assert result.finding.outcome.value == expected, decorator
+
+
 def test_replaced_root_keeps_the_path_it_would_have(tmp_path: Path) -> None:
     """The report says what is in doubt, and still shows what was found."""
     program = analyse(tmp_path, _ROOTS)

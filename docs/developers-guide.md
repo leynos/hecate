@@ -284,17 +284,18 @@ of them, with help from `call_locals.py` for the names a function binds and
 `call_hierarchy.py` for the bases of a class, which uses `call_order.py` to put
 them in order and `call_allocation.py` to tell whether `__init__` runs.
 `call_decorators.py` names decorators and tells whether one, or a metaclass,
-may put something else in a definition's place. `scope_names.py` lists what one
-scope binds and which bindings depend on a branch. `call_flow.py` walks a
-function in statement order, `call_iteration.py` walks comprehensions and
-`yield` expressions, `call_contexts.py` walks its `with` statements and
-`call_expressions.py` its expressions, and together they yield a `CallSite` for
-each reachable use. `call_returns.py` finds the helpers that never return, so
-that nothing after a call to one counts. `call_kinds.py` says which use runs a
-function's body, and `call_protocols.py` which special methods a use of a class
-calls. `call_results.py` decides whether what a function returns suits an
-`await`, a `with` or an iteration, because Python raises there otherwise.
-`call_graph.py` combines them to list the bodies that each site runs.
+may put something else in a definition's place, and `call_supply.py` looks for
+scanned arguments that an outside decorator could return. `scope_names.py`
+lists what one scope binds and which bindings depend on a branch.
+`call_flow.py` walks a function in statement order, `call_iteration.py` walks
+comprehensions and `yield` expressions, `call_contexts.py` walks its `with`
+statements and `call_expressions.py` its expressions, and together they yield a
+`CallSite` for each reachable use. `call_returns.py` finds the helpers that
+never return, so that nothing after a call to one counts. `call_kinds.py` says
+which use runs a function's body, and `call_protocols.py` which special methods
+a use of a class calls. `call_results.py` decides whether what a function
+returns suits an `await`, a `with` or an iteration, because Python raises there
+otherwise. `call_graph.py` combines them to list the bodies that each site runs.
 `call_syntax.py` picks out the parts of a call or a definition that Python
 evaluates, and `known_callables.py` holds the tables of standard functions that
 run or iterate an argument. `call_recording.py` turns each resolved callee into
