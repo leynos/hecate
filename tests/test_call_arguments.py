@@ -136,6 +136,34 @@ def test_callee_uses_arguments_after_all_are_evaluated(
 @pytest.mark.parametrize(
     ("body", "expected"),
     [
+        ("asyncio.wait_for(asyncio.shield(worker()), stop())", "evidenced"),
+        ("asyncio.wait_for(asyncio.gather(worker()), stop())", "evidenced"),
+        ("asyncio.wait_for(asyncio.create_task(worker()), stop())", "evidenced"),
+        (
+            "asyncio.wait_for(asyncio.shield(asyncio.wait_for(worker(), 1)), stop())",
+            "evidenced",
+        ),
+        ("asyncio.wait_for(worker(), stop())", "missing"),
+        ("asyncio.wait_for(asyncio.wait_for(worker(), 1), stop())", "missing"),
+        ("asyncio.wait_for(asyncio.shield(worker(), stop()), 1)", "missing"),
+    ],
+)
+def test_scheduling_happens_while_arguments_are_evaluated(
+    tmp_path: Path, body: str, expected: str
+) -> None:
+    """A task runs even if the call that receives it never happens."""
+    source = (
+        "import asyncio\ndef target(): ...\nasync def worker(): target()\n"
+        "def stop(): raise RuntimeError\n"
+        f"async def run(x):\n    try: await {body}\n"
+        "    except RuntimeError: await asyncio.sleep(0)\n"
+    )
+    assert call_outcome(tmp_path, source) == expected, source
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
         ("sum((target() for _ in [1]), limit())", "evidenced"),
         ("sum((target() for _ in [1]), stop())", "missing"),
         ("sum(((stop(), target()) for _ in [1]), limit())", "missing"),

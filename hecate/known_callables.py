@@ -21,6 +21,7 @@ _RUNNERS = {
     "asyncio.create_task": Use.SCHEDULE,
     "asyncio.ensure_future": Use.SCHEDULE,
     "asyncio.gather": Use.SCHEDULE,
+    "asyncio.shield": Use.SCHEDULE,
 }
 _AWAITED_RUNNERS = frozenset({"asyncio.gather", "asyncio.shield", "asyncio.wait_for"})
 #: External functions that never return.
