@@ -184,7 +184,7 @@ plain = choose(NAME)
         ("loop", "evidenced"),
         ("app.command", "evidenced"),
         ("app.command(name=NAME)", "evidenced"),
-        ("functools.lru_cache(maxsize=Settings.size)", "evidenced"),
+        ("functools.lru_cache(maxsize=Settings.size)", "unknown"),
     ],
 )
 def test_outside_decorator_can_return_what_it_receives(

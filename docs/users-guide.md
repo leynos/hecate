@@ -412,10 +412,11 @@ applies to a `match` pattern that the source does not decide.
 - The form of a decorator. `@lru_cache` and `@lru_cache(maxsize=128)` keep the
   function below them, but `@lru_cache(other)` caches `other` and calls that
   instead. The same goes for the other standard decorators, such as
-  `@staticmethod(other)`. Hecate takes `maxsize` for a number unless it
-  identifies a scanned function or class there. A name that the class body
-  binds before the decorator, such as its own `staticmethod`, is not the
-  built-in one.
+  `@staticmethod(other)`. Hecate accepts `maxsize` only as a constant,
+  arithmetic on constants or a name for either. Any other value, such as
+  `settings.cache_size`, makes the function `unknown`, because it could be
+  something to cache. A name that the class body binds before the decorator,
+  such as its own `staticmethod`, is not the built-in one.
 - Decorators from outside the scan. One casts doubt on a root only if it
   receives something scanned or unidentified, as in `@choose(other)`, because
   it could return that instead. `@app.command(name="run")` is fine. Hecate

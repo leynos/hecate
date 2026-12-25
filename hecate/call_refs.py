@@ -109,9 +109,6 @@ class Opaque:
     made: Made | None = None
 
 
-#: The references that certainly lead to something in the scan.
-SCANNED = (FunctionInfo, ClassInfo, InstanceRef)
-
 type Ref = FunctionInfo | ClassInfo | ModuleRef | ExternalRef | InstanceRef | Opaque
 
 

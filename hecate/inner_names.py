@@ -11,12 +11,18 @@ import ast
 import typing as typ
 
 from .bound_names import bound_name
-from .scope_names import DEFINITIONS, own_nodes, parameters, scope_bindings
+from .scope_names import DEFINITIONS, defaults, own_nodes, parameters, scope_bindings
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-_COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+_EXPRESSIONS = (
+    ast.ListComp,
+    ast.SetComp,
+    ast.DictComp,
+    ast.GeneratorExp,
+    ast.Lambda,
+)
 
 type _Comprehension = ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
 
@@ -44,7 +50,7 @@ def shadowed_names(tree: ast.Module) -> cabc.Iterator[ast.Name]:
 def _inner_names(scope: ast.AST) -> set[str]:
     """Return the names bound by a scope that is neither module nor function."""
     if isinstance(scope, ast.Lambda):
-        return {parameter.arg for parameter in parameters(scope.args)}
+        return _lambda_names(scope)
     if isinstance(scope, ast.ClassDef):
         return {name for name, _ in scope_bindings(scope.body)}
     targets = [
@@ -57,8 +63,14 @@ def _inner_names(scope: ast.AST) -> set[str]:
     return {name for node in targets if (name := bound_name(node)) is not None}
 
 
-def comprehension_names(tree: ast.Module) -> set[ast.Name]:
-    """Return names that a comprehension binds to its own targets.
+def _lambda_names(function: ast.Lambda) -> set[str]:
+    """Return the parameters of a lambda, and what ``:=`` binds in its body."""
+    assigned = {name for name, _ in scope_bindings([ast.Expr(function.body)])}
+    return assigned | {parameter.arg for parameter in parameters(function.args)}
+
+
+def expression_names(tree: ast.Module) -> set[ast.Name]:
+    """Return names that a comprehension or a lambda binds for itself.
 
     Parameters
     ----------
@@ -68,21 +80,25 @@ def comprehension_names(tree: ast.Module) -> set[ast.Name]:
     Returns
     -------
     set[ast.Name]
-        The uses with the comprehension's meaning, not the enclosing scope's.
+        The uses with the inner meaning, not the enclosing scope's.
     """
     return {
         name
         for scope in ast.walk(tree)
-        if isinstance(scope, _COMPREHENSIONS)
+        if isinstance(scope, _EXPRESSIONS)
         for name in _own_uses(scope)
     }
 
 
-def _own_uses(scope: _Comprehension) -> set[ast.Name]:
-    """Return the uses of what one comprehension binds."""
+def _own_uses(scope: _Comprehension | ast.Lambda) -> set[ast.Name]:
+    """Return the uses of what one comprehension or lambda binds."""
     bound = _inner_names(scope)
-    # The enclosing scope evaluates the first iterable.
-    inside = {*ast.walk(scope)} - {*ast.walk(scope.generators[0].iter)}
+    # The enclosing scope evaluates the first iterable, and every default.
+    is_lambda = isinstance(scope, ast.Lambda)
+    outside = defaults(scope.args) if is_lambda else [scope.generators[0].iter]
+    inside = {*ast.walk(scope)} - {
+        node for value in outside for node in ast.walk(value)
+    }
     names = {node for node in inside if isinstance(node, ast.Name)}
     return {name for name in names if name.id in bound}
 

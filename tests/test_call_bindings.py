@@ -10,7 +10,7 @@ import textwrap
 import typing as typ
 
 import pytest
-from call_fixtures import call_outcome
+from call_fixtures import body_outcome, call_outcome
 
 from hecate.obligations import Action
 
@@ -202,3 +202,49 @@ def test_conditional_entry_is_not_a_settled_entry(tmp_path: Path) -> None:
         "def run(x):\n    with target(): ...\n"
     )
     assert call_outcome(tmp_path, source, Action.ENTER) == "unknown", source
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        # Python raises ``UnboundLocalError``, whatever the module holds.
+        ("target: object\ntarget()", "unknown"),
+        ("if x:\n    target: object\ntarget()", "unknown"),
+        ("target: object\ndef go():\n    target()\ngo()", "unknown"),
+        ("start: object = target\nstart()", "evidenced"),
+        ("def go():\n    target: object\ntarget()", "evidenced"),
+    ],
+)
+def test_annotation_makes_a_name_local(
+    tmp_path: Path, body: str, expected: str
+) -> None:
+    """An annotation alone gives a name no value, but hides the outer one."""
+    assert body_outcome(tmp_path, body) == expected, body
+
+
+@pytest.mark.parametrize(
+    ("function", "expected"),
+    [
+        ("lambda held: held or target()", "unknown"),
+        ("lambda *held: held or target()", "unknown"),
+        ("lambda: (held := x) or held or target()", "unknown"),
+        ("lambda other: held or target()", "missing"),
+        ("lambda other=(held or target()): other", "missing"),
+        ("lambda held=(held or target()): held", "missing"),
+    ],
+)
+def test_lambda_reads_its_own_names(
+    tmp_path: Path, function: str, expected: str
+) -> None:
+    """A name that the lambda binds is not the function's generator."""
+    source = (
+        "def values(): yield 1\n"
+        f"def run(x):\n    held = values()\n    list(map({function}, [x]))\n"
+    )
+    assert call_outcome(tmp_path, source) == expected, function
+
+
+def test_lambda_calls_its_parameter(tmp_path: Path) -> None:
+    """The parameter hides the definition with the same name."""
+    source = "def run(x):\n    return (lambda target: target())(x)\n"
+    assert call_outcome(tmp_path, source) == "unknown", source

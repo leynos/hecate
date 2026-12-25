@@ -15,8 +15,9 @@ from hecate.call_refs import Opaque, Scope
 from hecate.call_resolution import Resolver
 from hecate.call_sites import Use
 from hecate.call_supply import is_outside
-from hecate.inner_names import class_body_uses, comprehension_names
+from hecate.inner_names import class_body_uses, expression_names
 from hecate.scope_names import (
+    annotated_names,
     declared_names,
     header_parts,
     own_nodes,
@@ -165,11 +166,20 @@ def test_header_belongs_to_the_enclosing_scope(
         ("[a for b in c for a in a]", [1, 18, 23]),
         ("[a for b[a] in c]", []),
         ("[a for b in c]; a", []),
+        ("lambda a: a", [10]),
+        ("lambda a=a: a", [12]),
+        ("lambda *a, b=a: (a, b)", [17]),
+        ("lambda: (a := 1) or a", [9, 20]),
+        ("lambda: [a := b for b in c] and a", [9, 32]),
+        ("lambda: [b for a in c] and a", [15]),
+        ("lambda b: a", []),
+        ("lambda: lambda a: a", [18]),
+        ("lambda: lambda b=(a := 1): a", [18, 27]),
     ],
 )
-def test_comprehension_owns_its_targets(source: str, columns: list[int]) -> None:
-    """The first iterable, and what a subscript reads, belong outside."""
-    names = comprehension_names(ast.parse(source))
+def test_expression_owns_what_it_binds(source: str, columns: list[int]) -> None:
+    """An iterable, a default and what a subscript reads can belong outside."""
+    names = expression_names(ast.parse(source))
     found = sorted(name.col_offset for name in names if name.id == "a")
     assert found == columns, source
 
@@ -194,6 +204,22 @@ def test_class_reads_what_it_has_bound(body: str, lines: list[int]) -> None:
     names = class_body_uses(ast.parse(body).body)
     found = sorted(name.lineno for name in names if name.id == "a")
     assert found == lines, body
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("a: int", {"a"}),
+        ("a: int = 1", {"a"}),
+        ("if b:\n    a: int", {"a"}),
+        ("(a): int", set()),
+        ("a.b: int", set()),
+        ("def b():\n    a: int", set()),
+    ],
+)
+def test_annotation_declares_a_plain_name(body: str, expected: set[str]) -> None:
+    """Parentheses keep the target from belonging to the scope."""
+    assert annotated_names(own_nodes(ast.parse(body).body)) == expected, body
 
 
 def test_declarations_are_listed_by_kind() -> None:

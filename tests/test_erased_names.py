@@ -53,6 +53,22 @@ _FUNCTIONS = {
         ),
         set(),
     ),
+    "stopped-by-annotation": (
+        (
+            "def inner():\n"
+            "    value: object\n"
+            "    def deep():\n        nonlocal value\n        del value"
+        ),
+        set(),
+    ),
+    "class-annotation": (
+        (
+            "class Inner:\n"
+            "    value: object\n"
+            "    def deep(self):\n        nonlocal value\n        del value"
+        ),
+        {"value"},
+    ),
     "class-local": ("class Inner:\n    value = 1\n    del value", set()),
     "class-nonlocal": ("class Inner:\n    nonlocal value\n    del value", {"value"}),
     "through-class": (

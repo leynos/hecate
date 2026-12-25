@@ -12,7 +12,7 @@ import dataclasses as dc
 import typing as typ
 
 from .call_stores import Source, Store, attribute_stores, method_sources
-from .inner_names import class_body_uses, comprehension_names
+from .inner_names import class_body_uses, expression_names
 from .scope_names import (
     branch_names,
     own_nodes,
@@ -121,7 +121,7 @@ class CallIndex:
     scopes : dict[ast.expr, FunctionInfo]
         The function that evaluates each expression inside one.
     shadowed : set[ast.Name]
-        The names that a comprehension binds for itself.
+        The names that a comprehension or a lambda binds for itself.
     class_uses : set[ast.Name]
         The names in a class body that the class has bound by then.
     rebound : set[str]
@@ -156,7 +156,7 @@ class _Container:
 
 
 def is_inner(index: CallIndex, name: ast.Name) -> bool:
-    """Return whether a name belongs to a comprehension or a class body.
+    """Return whether a name belongs to an expression or a class body.
 
     Parameters
     ----------
@@ -209,7 +209,7 @@ def _index_module(index: CallIndex, source: DiscoveredModule) -> None:
     tree = parse_source(source.source_path)
     _index_body(index, tree.body, _Container(source.module, source))
     _index_module_names(index, tree, source.module)
-    index.shadowed.update(comprehension_names(tree))
+    index.shadowed.update(expression_names(tree))
     for store in attribute_stores(tree):
         index.stores.setdefault(store.name, set()).add(store)
         index.fields.add(store.name)

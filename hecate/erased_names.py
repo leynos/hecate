@@ -12,6 +12,7 @@ import typing as typ
 
 from .scope_names import (
     DEFINITIONS,
+    annotated_names,
     declared_names,
     own_nodes,
     parameters,
@@ -70,6 +71,7 @@ def _escaping(scope: FunctionNode | ast.ClassDef) -> set[str]:
 
 
 def _locals(function: FunctionNode) -> set[str]:
-    """Return the parameters of a function and the names that it binds."""
+    """Return the names that belong to a function, with a value or without."""
     bound = {name for name, _ in scope_bindings(function.body)}
+    bound |= annotated_names(own_nodes(function.body))
     return bound | {node.arg for node in parameters(function.args)}

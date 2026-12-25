@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import typing as typ
 
-from .call_refs import LITERAL, SCANNED
+from .call_refs import LITERAL
 
 if typ.TYPE_CHECKING:
     import ast
@@ -44,10 +44,7 @@ def only_configures(
             return not call.args
         case "functools.lru_cache":
             # Its size can be a function to cache, however it is passed.
-            return all(resolve(value) == (LITERAL,) for value in call.args) and all(
-                keyword.arg is not None and not isinstance(ref, SCANNED)
-                for keyword in call.keywords
-                for ref in resolve(keyword.value)
-            )
+            sizes = [item.value for item in call.keywords if item.arg != "typed"]
+            return all(resolve(size) == (LITERAL,) for size in [*call.args, *sizes])
         case _:
             return False

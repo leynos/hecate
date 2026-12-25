@@ -229,6 +229,31 @@ def declared_names(
     return {name for node in nodes if isinstance(node, kinds) for name in node.names}
 
 
+def annotated_names(nodes: cabc.Iterable[ast.AST]) -> set[str]:
+    """Return the names that an annotation gives to a scope.
+
+    ``value: int`` makes the name local without giving it a value.
+
+    Parameters
+    ----------
+    nodes : cabc.Iterable[ast.AST]
+        The nodes to search.
+
+    Returns
+    -------
+    set[str]
+        The annotated names, whether or not a value follows.
+    """
+    # ``(value): int`` declares nothing, so Python does not call it simple.
+    return {
+        node.target.id
+        for node in nodes
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.simple
+    }
+
+
 def rebound_names(function: ast.AST) -> set[str]:
     """Return the names of a function that a scope nested in it binds again.
 

@@ -120,7 +120,8 @@ class SettledNames:
         Returns
         -------
         bool
-            ``True`` for a bound name, and for one that a comprehension binds.
+            ``True`` for a bound name, and for one that a comprehension or a
+            lambda binds.
         """
         return node in self._resolver.index.shadowed or self.is_bound(node.id)
 
