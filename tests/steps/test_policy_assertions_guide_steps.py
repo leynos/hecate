@@ -10,7 +10,7 @@ from pytest_bdd import given, scenarios, then, when
 
 from hecate.cli import main
 
-from .documented_examples import assertion_examples
+from .documented_examples import POLICY_ASSERTIONS, section_examples
 from .fixture_setup import write_base_package
 
 if typ.TYPE_CHECKING:
@@ -38,7 +38,9 @@ def published_policy(tmp_path: Path, monkeypatch: MonkeyPatch) -> Path:
     """
     write_base_package(tmp_path / "sample")
     path = tmp_path / "architecture.toml"
-    path.write_text(assertion_examples()["policy-assertions-toml"], encoding="utf-8")
+    path.write_text(
+        section_examples(POLICY_ASSERTIONS)["policy-assertions-toml"], encoding="utf-8"
+    )
     monkeypatch.chdir(tmp_path)
     return path
 
@@ -105,7 +107,9 @@ def published_failure_matches(guide_result: tuple[int, str]) -> None:
         The exit status and report of the documented command.
     """
     status, report = guide_result
-    documented = " ".join(assertion_examples()["policy-assertions-output"].split())
+    documented = " ".join(
+        section_examples(POLICY_ASSERTIONS)["policy-assertions-output"].split()
+    )
     assert (status, report) == (1, f"{documented}\n"), (
         f"the guide documents {documented!r} with status 1, not {guide_result}"
     )
@@ -120,7 +124,7 @@ def published_workflow() -> dict[str, typ.Any]:
     dict[str, typing.Any]
         The workflow document.
     """
-    return yaml.safe_load(assertion_examples()["policy-assertions-ci"])
+    return yaml.safe_load(section_examples(POLICY_ASSERTIONS)["policy-assertions-ci"])
 
 
 @then("the workflow runs Hecate against the pull request head")

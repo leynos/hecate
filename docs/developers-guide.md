@@ -22,6 +22,8 @@ analysis can and cannot know.
   check for unambiguous literal `importlib.import_module` calls.
 - [ADR 0007](adrs/adr-0007-policy-assertions.md) records how named assertions
   test policy decisions without a source import.
+- [ADR 0008](adrs/adr-0008-production-obligations.md) records how Hecate looks
+  for required production calls and what it reports as unknown.
 - [ADR 0005: four-tier Python commit-gate linting](
   adrs/adr-0005-four-tier-python-linting.md) records the lint tiers and the
   Skylos dead-code gate.
@@ -176,8 +178,9 @@ comes from the policy's `unclassified_modules` mode through
 `unclassified_module_severity`: `warn` records a warning and `error` records an
 error, and either way the mode is one a configuration author opted into.
 `ArchitectureCheckResult` carries `unclassified_modules` beside `violations`,
-`ignored`, `coverage`, `warnings`, and `unmatched_ignores`, and `ok` treats an
-error-severity module finding exactly like an error-severity coverage entry.
+`ignored`, `coverage`, `warnings`, `unmatched_ignores`, `assertions`, and
+`obligations`, and `ok` treats an error-severity module finding exactly like an
+error-severity coverage entry.
 
 ### Ordered prefix validation
 
@@ -258,6 +261,90 @@ pair as a real import and compares the two verdicts. Extend it when a policy
 rule adds an outcome. `tests/test_assertion_properties.py` makes the same
 comparison under generated policies, and checks the precedence of exceptions
 and of several origins.
+
+### Production obligations
+
+`wiring.py` decides each obligation from the searches in `path_search.py`. It
+reads no files: `checker.py` builds the index and passes it in, and builds none
+when the configuration declares no obligation. The index parses each module
+again, because the import stages keep no syntax trees.
+
+`config_obligations.py` reads the configuration before any of this.
+`parse_obligations` checks each mode and obligation, resolves the mode names an
+obligation lists, and applies the defaults, such as a `max_depth` of 50. It
+raises `ConfigError` for anything malformed. Obligation findings always use the
+identifier `HEC004`, so `parse_obligations` also rejects a policy that declares
+obligations and sets `default_rule_id = "HEC004"`. The two kinds of finding
+would otherwise look alike, as with `HEC002`.
+
+`call_index.py` records every definition, and `call_stores.py` finds the
+attribute assignments that could hide a method, which `call_hiding.py` compares
+with each class. Then `call_resolution.py` follows a called expression to one
+of them, with help from `call_locals.py` for the names a function binds and
+`call_hierarchy.py` for the bases of a class, which uses `call_order.py` to put
+them in order and `call_allocation.py` to tell whether `__init__` runs.
+`call_decorators.py` names decorators and tells whether one, or a metaclass,
+may put something else in a definition's place. `decorator_forms.py` tells
+whether a decorator's arguments configure it, and `call_supply.py` looks for
+scanned arguments that an outside decorator could return. `scope_names.py`
+lists what one scope binds and which bindings depend on a branch, and
+`inner_names.py` finds the names that a comprehension, a lambda or a class body
+reads from its own scope. `call_flow.py` walks a function in statement order,
+`call_iteration.py` walks comprehensions and `yield` expressions,
+`call_contexts.py` walks its `with` statements and `call_expressions.py` its
+expressions, and together they yield a `CallSite` for each reachable use.
+`call_returns.py` finds the helpers that never return, so that nothing after a
+call to one counts. `call_kinds.py` says which use runs a function's body, and
+`call_protocols.py` which special methods a use of a class calls.
+`call_results.py` decides whether what a function returns suits an `await`, a
+`with` or an iteration, because Python raises there otherwise. `call_graph.py`
+combines them to list the bodies that each site runs. The walk evaluates every
+argument of a call before it uses any of them, as Python does, so an argument
+that raises leaves the others made but not run. `call_partials.py` first joins
+the arguments that `functools.partial` bound. `call_syntax.py` picks out the
+parts of a call or a definition that Python evaluates, and `known_callables.py`
+holds the tables of standard functions that run or iterate an argument.
+`call_recording.py` turns each resolved callee into sites, and
+`settled_names.py` tracks which local bindings must have run before a use, with
+help from `erased_names.py` for the names that a statement unbinds again.
+`held_calls.py` follows a name back to the call whose result it holds. A later
+use of that name runs whatever the call did not run when it was made.
+
+These modules share a few types. `call_refs.py` defines `Ref`, which is what an
+expression turns out to name, `Scope`, which says where the expression appears,
+and `Resolve`, the type of the function that leads from one to the other.
+`call_sites.py` defines `CallSite`, one use of a callee. Its `Use` says what
+the code does with the callee, and `Reach` how surely control gets to a point.
+`Outcome` says how surely a body returns, raises or yields. In `bound_names.py`,
+`bound_name` gives the name that one syntax-tree node binds.
+
+`call_conditions.py` applies a mode. `normalize` gives a condition one form, so
+that `x is not None` matches an assumption about `x is None`. `evaluate` then
+returns `True` or `False` if the assumptions or constants settle a test, and
+`None` otherwise, which leaves both branches reachable. `typing_guards` adds
+the assumption that `TYPE_CHECKING` is false, under whatever name a function
+knows it.
+
+Keep one rule when extending these modules: a site is certain only if the
+source leaves no other possibility. Return `Opaque` for anything else.
+`search_paths` runs once over certain sites, for evidence, and once over all of
+them, to separate `missing` from `unknown`. A resolver that guesses would turn
+a missing worker into a passing check.
+
+Like the assertion evaluator, `wiring.py` never sees the configuration file. It
+returns `PolicyEntry` references, and `obligation_report.py` holds the text and
+JSON forms.
+
+A `yield` splits a function into runs. `CallGraph.sites` takes a `Run`, which
+names the function and the part of it that one use executes: the code before
+the first `yield`, the rest, or the whole. A use that can suspend its callee is
+followed by a later use, listed in `LATER_USES`, at the point where control
+goes back into it.
+
+`tests/test_call_flow.py` holds one small program for each rule.
+`tests/test_call_contexts.py` and `tests/test_call_suspension.py` do the same
+for context managers and generators. Add a case for each new construct, and a
+CLI case when the outcome is visible to users.
 
 ### The stdlib `ast` import-analysis engine
 
@@ -457,8 +544,9 @@ byte-identical output.
 
 `ArchitectureCheckResult.ok` is true only when there are no violations _and_ no
 coverage or unclassified-module diagnostic carries error severity _and_ every
-policy assertion received its expected outcome. A green result therefore means
-no forbidden edge was found and no coverage failure occurred; it does not claim
+policy assertion received its expected outcome _and_ every production
+obligation was met or tolerated as unknown. A green result therefore means no
+forbidden edge was found and no coverage failure occurred; it does not claim
 every edge was understood. Outside strict mode, unclassified and unresolved
 edges are warnings, so a non-strict run can pass while recording them. Under
 strict mode both become failures, with unresolved internal edges using the
@@ -568,8 +656,9 @@ each module's responsibility and internal dependencies.
 `hecate/__init__.py` declares the supported import surface through `__all__`:
 
 - `ArchitectureCheckResult`, `ArchitectureViolation`, `ArchitectureWarning`,
-  `AssertionResult`, `UnclassifiedModuleDiagnostic`, and `check_architecture`
-  are the embedded-checker API for callers that already hold a configuration;
+  `AssertionResult`, `ObligationResult`, `UnclassifiedModuleDiagnostic`, and
+  `check_architecture` are the embedded-checker API for callers that already
+  hold a configuration;
 - `ConfigOverrides`, `HecateConfig`, and `load_policy` are the configuration
   API, including the convenience wrapper that returns only the validated policy;
 - `main` is the command-line entry point;
@@ -851,11 +940,11 @@ example in the [users' guide](users-guide.md). Keep the identifier stable when
 editing an example.
 
 The shared loader in `tests/steps/documented_examples.py` checks the literal
-dynamic imports and policy assertions sections. For literal imports it accepts
-`literal-imports-toml` and `literal-imports-python`. The CLI tests in
-`tests/steps/test_literal_imports_cli.py` use the published setting. The
-scenario in `tests/features/literal_imports_guide.feature` uses both examples
-through `tests/steps/test_literal_imports_guide_steps.py`.
+dynamic imports, policy assertions and production obligations sections. For
+literal imports it accepts `literal-imports-toml` and `literal-imports-python`.
+The CLI tests in `tests/steps/test_literal_imports_cli.py` use the published
+setting. The scenario in `tests/features/literal_imports_guide.feature` uses
+both examples through `tests/steps/test_literal_imports_guide_steps.py`.
 `tests/steps/test_documented_examples.py` checks malformed fences and
 identifiers. [Issue 219](https://github.com/leynos/hecate/issues/219) tracks
 coverage of the remaining sections.
@@ -864,6 +953,8 @@ The policy assertions section holds `policy-assertions-toml`,
 `policy-assertions-output` and `policy-assertions-ci`. The scenarios in
 `tests/features/policy_assertions_guide.feature` run the published policy and
 compare the published failure line with the real one.
+`tests/features/obligations_guide.feature` does the same for the
+`obligations-python`, `obligations-toml` and `obligations-output` examples.
 
 Keep specific binding regressions in `tests/test_literal_imports.py` and
 generated ordering and mutation cases in `tests/test_literal_binding_order.py`.

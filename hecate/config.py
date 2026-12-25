@@ -21,6 +21,7 @@ from .config_helpers import (
     _read_string_tuple,
     _read_table_list,
 )
+from .config_obligations import parse_obligations
 from .config_validation import (
     _check_duplicate_group_names,
     _validate_group_prefix_order,
@@ -40,6 +41,7 @@ from .policy_keys import PolicyKeys, external_scope_key
 
 if typ.TYPE_CHECKING:
     from .assertions import PolicyAssertion
+    from .obligations import Obligation
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -66,6 +68,7 @@ class HecateConfig:
     fail_on_unmatched_ignore: bool = False
     assertions: tuple[PolicyAssertion, ...] = ()
     policy_keys: PolicyKeys = dc.field(default_factory=PolicyKeys)
+    obligations: tuple[Obligation, ...] = ()
 
 
 @dc.dataclass(frozen=True)
@@ -163,6 +166,9 @@ def load_config(
         show_coverage=ov.show_coverage,
         fail_on_unmatched_ignore=ov.fail_on_unmatched_ignore,
         assertions=parse_assertions(
+            data, config_path, default_rule_id=policy.default_rule_id
+        ),
+        obligations=parse_obligations(
             data, config_path, default_rule_id=policy.default_rule_id
         ),
         policy_keys=PolicyKeys(

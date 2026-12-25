@@ -23,6 +23,8 @@ class PolicyPart(enum.Enum):
         The choice to check external packages.
     GROUPS
         The module groups and their grants.
+    OBLIGATIONS
+        The paths that production entry points must have.
     PACKAGES
         The scanned packages.
     """
@@ -31,6 +33,7 @@ class PolicyPart(enum.Enum):
     EXCEPTIONS = enum.auto()
     EXTERNAL_SCOPE = enum.auto()
     GROUPS = enum.auto()
+    OBLIGATIONS = enum.auto()
     PACKAGES = enum.auto()
 
 

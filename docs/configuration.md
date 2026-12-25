@@ -79,6 +79,8 @@ expect = "forbidden"
 | `groups`                       | array of tables  | Required                                     | Ordered architecture groups.                                                                                     |
 | `ignore_imports`               | array of tables  | Optional                                     | Documented import edges to suppress.                                                                             |
 | `assertions`                   | array of tables  | Optional                                     | Expected decisions, tested without a source import.                                                              |
+| `modes`                        | array of tables  | Optional                                     | Named branch conditions for production obligations.                                                              |
+| `obligations`                  | array of tables  | Optional                                     | Operations that a production entry point must reach.                                                             |
 
 _Table 1: Top-level `[tool.hecate]` keys._
 
@@ -187,6 +189,36 @@ An assertion passes only when the policy reaches exactly the expected outcome.
 A failure, including one for a selector that names nothing, exits with code
 `1`. See [policy assertions](users-guide.md#policy-assertions) for the outcomes
 and a worked example.
+
+## Obligation and mode tables
+
+Each `[[tool.hecate.obligations]]` table has these keys:
+
+| Key         | Type             | Required | Description                                                     |
+| ----------- | ---------------- | -------- | --------------------------------------------------------------- |
+| `name`      | string           | Yes      | Unique name shown in diagnostics.                               |
+| `root`      | string           | Yes      | Dotted name of the production function to start from.           |
+| `target`    | string           | Yes      | Dotted name of the function or class it must reach.             |
+| `action`    | string           | Yes      | One of `call`, `await`, `enter`.                                |
+| `modes`     | array of strings | Optional | Declared modes to check separately.                             |
+| `unknown`   | string           | Optional | `error` or `warn` for an undecided result. Defaults to `error`. |
+| `max_depth` | integer          | Optional | Longest path to search. Defaults to `50`.                       |
+
+_Table 5: Obligation keys._
+
+Each `[[tool.hecate.modes]]` table has a unique `name` and a non-empty `assume`
+array. Every assumption has these keys:
+
+| Key         | Type    | Required | Description                                           |
+| ----------- | ------- | -------- | ----------------------------------------------------- |
+| `function`  | string  | Yes      | Dotted name of the function that holds the condition. |
+| `condition` | string  | Yes      | Python expression that occurs there as a condition.   |
+| `value`     | boolean | Yes      | The value the condition has in this mode.             |
+
+_Table 6: Assumption keys._
+
+See [production obligations](users-guide.md#production-obligations) for the
+outcomes, the supported Python and a worked example.
 
 ## Strict mode
 
@@ -324,6 +356,9 @@ rather than silently covering nothing.
 - `default_rule_id` must not be `HEC003` when the policy declares assertions.
 - Assertion names must be unique. `source` and `target` must be dotted names
   without patterns, and `expect` must be a listed outcome.
+- `default_rule_id` must not be `HEC004` when the policy declares obligations.
+- Obligation and mode names must be unique. An obligation may list only
+  declared modes, and a mode may give each condition only one value.
 - Missing or non-directory package roots fail before scanning.
 - Configuration errors include the TOML file path and the failing context.
 
@@ -342,6 +377,7 @@ Supported options:
 - `--no-strict`
 - `--show-ignored`
 - `--show-coverage`
+- `--show-evidence`
 - `--fail-on-unmatched-ignore`
 - `--fail-on-warnings`
 
@@ -350,6 +386,8 @@ package roots for ad hoc checks. `--strict` and `--no-strict` override the
 configured `strict` value for a single run. `--fail-on-warnings` makes a run
 that reported warning-level edges exit with code `1`; the diagnostics are
 printed first, so the failing run still names the edges that caused it.
+`--show-evidence` prints the path found for each satisfied production
+obligation.
 
 ______________________________________________________________________
 
