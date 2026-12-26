@@ -1,4 +1,15 @@
-"""Join a call with the arguments that ``functools.partial`` bound before it."""
+"""Join a call with the arguments that ``functools.partial`` bound before it.
+
+A partial splits one call in two: some arguments are given when it is made, and
+the rest when it is called. This module rebuilds the whole call, so that the
+rest of the analysis reads one call shape and needs no rules for partials.
+
+:mod:`hecate.call_expressions` calls :func:`whole_call` with the partial that it
+resolved, which is a ``Made`` from :mod:`hecate.call_refs`. The bound arguments
+belong to the ``Scope`` that made the partial, not to the one that calls it, so
+``Bound`` records the scope of each. It records ``None`` instead for a keyword
+argument that a later ``**`` mapping may replace.
+"""
 
 from __future__ import annotations
 
