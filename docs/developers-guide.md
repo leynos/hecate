@@ -2014,4 +2014,5 @@ it by copying the canonical file, never by editing it. A `uv` that reports only
 `Git operation failed` for a Git source missing from the cache is not retried
 online by the helper: warm the cache once with `uv tool run` on that source.
 The helper was verified here with uv 0.13.7, which names the offline reason for
-a cold cache; an older uv needs that warm-up before the first `make` run.
+a cold cache. Warm the cache before the first `make` run only when uv reports
+just `Git operation failed` for the missing source.
