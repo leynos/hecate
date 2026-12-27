@@ -485,6 +485,67 @@ full_name = [
 reason = "hecate.output invokes these methods when rendering and serializing coverage diagnostics."
 
 [[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = [
+    "hecate.call_graph.CallGraph.bodies",
+    "hecate.call_graph.CallGraph.sites",
+    "hecate.call_graph.CallGraph.succeeds",
+]
+reason = "hecate.path_search.PathSearch invokes bodies, sites and succeeds on the graph it holds."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = [
+    "hecate.call_protocols.Protocols.can_enter",
+    "hecate.call_protocols.Protocols.effects",
+    "hecate.call_protocols.Protocols.entry",
+]
+reason = "hecate.call_graph.CallGraph calls effects, and hecate.call_results.Results calls entry, through the Protocols object that each holds; entry calls can_enter."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = ["hecate.call_results.Results.suits"]
+reason = "hecate.call_graph.CallGraph calls this method in succeeds and _ends, through its private results attribute."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = ["hecate.call_kinds.FunctionKind.runs"]
+reason = "hecate.call_protocols.Protocols calls this method on the kind that kind_of returns, in can_enter and effects."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = ["hecate.call_flow.FlowWalker.walk"]
+reason = "hecate.call_graph.CallGraph calls this method on the walker that its _walker method returns, for call sites and for how a body can end."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = ["hecate.call_recording.SiteRecorder.leave"]
+reason = "hecate.call_flow.FlowWalker._leave calls this method through its recorder attribute for each context that a statement entered."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = [
+    "hecate.call_hierarchy.ClassHierarchy.keeps_instance",
+    "hecate.call_hierarchy.ClassHierarchy.supports",
+]
+reason = "hecate.call_protocols.Protocols calls these methods through the resolver's hierarchy attribute for each use that constructs or enters a class."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = ["hecate.call_hierarchy.ClassHierarchy.is_replaced"]
+reason = "hecate.call_recording.SiteRecorder._append_replaced calls this method through the resolver's hierarchy attribute for each special method."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "function"
+full_name = ["hecate.call_hierarchy._is_plain"]
+reason = "hecate.call_hierarchy.ClassHierarchy.supports calls this function for each class in the resolution order."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = ["hecate.path_search.Hop.step"]
+reason = "hecate.wiring calls this method for each hop of a path it reports and for the hop that caused a failure."
+
+[[tool.skylos.dead_code.entrypoints]]
 type = "variable"
 full_name = ["hecate.output.JsonRenderOptions.include_unclassified"]
 reason = "hecate.cli passes this keyword from the policy and hecate.output reads it from the renderer's options mapping; Skylos treats only the fields of a class that names TypedDict as a base as annotations, not those of a derived TypedDict."
@@ -565,3 +626,6 @@ reason = "The smallest coherent shared implementation would be one membership te
 [[tool.duplication_gate.allow]]
 unit = "hecate/classification.py"
 reason = "The violation branch and _record_warning build one classified-edge diagnostic from the same edge fields but into two different record types and two different destination maps; the fields are the edge and the two group names, so any shared constructor would have to be told which diagnostic and which map to use, which is the mode-parameter helper this plan forbids. nose reports both copies as unnamed fragments, so only a file key can address them."
+[[tool.duplication_gate.allow]]
+members = ["hecate/classification.py", "hecate/call_index.py"]
+reason = "Each declares its own record whose fields start as empty dictionaries; the names, key types and value types all differ, so only the default_factory spelling repeats and there is no shared behaviour to extract."

@@ -13,6 +13,7 @@ from .diagnostics import (
     ArchitectureWarning,
     UnclassifiedModuleDiagnostic,
 )
+from .obligations import ObligationResult
 
 __all__ = [
     "ArchitectureCheckResult",
@@ -21,6 +22,7 @@ __all__ = [
     "AssertionResult",
     "ConfigOverrides",
     "HecateConfig",
+    "ObligationResult",
     "Path",
     "UnclassifiedModuleDiagnostic",
     "check_architecture",

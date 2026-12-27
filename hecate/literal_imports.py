@@ -12,6 +12,8 @@ import dataclasses as dc
 import itertools
 import typing as typ
 
+from .bound_names import bound_name
+
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
@@ -71,30 +73,6 @@ def _imports(
             yield alias.asname or alias.name, "function" if is_loader else None
 
 
-def _shadow(node: ast.AST) -> str | None:
-    """Return a local name that could hide a loader, such as a pattern capture."""
-    match node:
-        case ast.Name(id=name, ctx=ast.Store() | ast.Del()):
-            return name
-        case (
-            ast.FunctionDef()
-            | ast.AsyncFunctionDef()
-            | ast.ClassDef()
-            | ast.TypeVar()
-            | ast.TypeVarTuple()
-            | ast.ParamSpec()
-        ):
-            return node.name
-        case ast.MatchAs() | ast.MatchStar() | ast.ExceptHandler():
-            return node.name
-        case ast.MatchMapping():
-            return node.rest
-        case ast.arg():
-            return node.arg
-        case _:
-            return None
-
-
 def _outer_expressions(node: ast.AST) -> cabc.Iterator[ast.AST]:
     """Visit defaults and decorators in the enclosing namespace."""
     if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
@@ -142,7 +120,7 @@ def _definitions(
         for name, kind in _imports(node):
             binding = _Binding(kind, position) if kind and node in direct else None
             yield name, binding
-    elif (name := _shadow(node)) is not None:
+    elif (name := bound_name(node)) is not None:
         yield name, None
 
 
@@ -264,7 +242,7 @@ def _uncertain(tree: ast.Module) -> set[str]:
 
 def _class_bindings(node: ast.ClassDef, outer: _Bindings) -> _Bindings:
     """Keep type parameters in scope even when methods skip class attributes."""
-    return outer | dict.fromkeys(filter(None, map(_shadow, node.type_params)))
+    return outer | dict.fromkeys(filter(None, map(bound_name, node.type_params)))
 
 
 def _base_imports(node: ast.ClassDef, outer: _Bindings) -> cabc.Iterator[LiteralImport]:

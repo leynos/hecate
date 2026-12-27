@@ -1,4 +1,12 @@
-"""Internal configuration parsing helpers."""
+"""Read and validate TOML values for the configuration parsers.
+
+The readers check the type of one value each and report a :class:`ConfigError`
+that names the file and table. The module also holds the validation that every
+kind of named policy check shares: :meth:`_CheckKind.validate` rejects duplicate
+names, and a ``default_rule_id`` equal to the rule identifier that the kind
+reserves. :mod:`hecate.config_assertions` and :mod:`hecate.config_obligations`
+both use it.
+"""
 
 from __future__ import annotations
 
@@ -82,6 +90,41 @@ def _reject_duplicates(kind: str, names: cabc.Iterable[str], path: Path) -> None
     if duplicates:
         msg = f"{path}: duplicate {kind} names: {', '.join(duplicates)}"
         raise ConfigError(msg)
+
+
+class _NamedCheck(typ.Protocol):
+    """A configured check whose name identifies its results."""
+
+    @property
+    def name(self) -> str:
+        """Return the configured name."""
+        ...
+
+
+@dc.dataclass(frozen=True, slots=True)
+class _CheckKind:
+    """A feature whose named checks report under their own rule identifier."""
+
+    label: str
+    feature: str
+    rule_id: str
+
+    def validate[T: _NamedCheck](
+        self, checks: tuple[T, ...], *, default_rule_id: str, path: Path
+    ) -> tuple[T, ...]:
+        """Return the checks once their names and rule identifier are unique.
+
+        The identifier is reserved only once a check is declared, because an
+        existing project may already use it.
+        """
+        _reject_duplicates(self.label, (check.name for check in checks), path)
+        if checks and default_rule_id == self.rule_id:
+            msg = (
+                f"{path}: default_rule_id {self.rule_id!r} is reserved for "
+                f"{self.feature}; choose another rule identifier"
+            )
+            raise ConfigError(msg)
+        return checks
 
 
 def _read_mapping(

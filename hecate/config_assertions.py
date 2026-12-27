@@ -17,19 +17,19 @@ from .assertions import (
     PolicyAssertion,
 )
 from .config_helpers import (
-    ConfigError,
+    _CheckKind,
     _Choice,
     _Loc,
     _read_choice,
     _read_string,
     _read_table_list,
-    _reject_duplicates,
     _validate_dotted_strings,
 )
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
+_CHECK_KIND = _CheckKind("assertion", "policy assertions", ASSERTION_RULE_ID)
 #: The empty default is not a permitted value, so an omitted key is reported
 #: with the list of choices instead of being guessed.
 _EXPECT_CHOICE = _Choice(key="expect", values=EXPECTABLE_OUTCOMES, default="")
@@ -70,14 +70,7 @@ def parse_assertions(
         _parse_assertion(table, _Loc(path, f"tool.hecate.assertions[{index}]"))
         for index, table in enumerate(tables)
     )
-    _reject_duplicates("assertion", (item.name for item in assertions), path)
-    if assertions and default_rule_id == ASSERTION_RULE_ID:
-        msg = (
-            f"{path}: default_rule_id {ASSERTION_RULE_ID!r} is reserved for "
-            "policy assertions; choose another rule identifier"
-        )
-        raise ConfigError(msg)
-    return assertions
+    return _CHECK_KIND.validate(assertions, default_rule_id=default_rule_id, path=path)
 
 
 def _parse_assertion(table: dict[str, object], loc: _Loc) -> PolicyAssertion:

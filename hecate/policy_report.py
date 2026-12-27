@@ -21,6 +21,7 @@ _KEYS = {
     PolicyPart.ASSERTIONS: "assertions",
     PolicyPart.EXCEPTIONS: "ignore_imports",
     PolicyPart.GROUPS: "groups",
+    PolicyPart.OBLIGATIONS: "obligations",
 }
 
 

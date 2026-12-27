@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses as dc
 
 from .assertions import AssertionResult, evaluate_assertions
+from .call_index import build_call_index
 from .classification import CheckContext, Edge, classify_origin
 from .config import HecateConfig
 from .diagnostics import (
@@ -17,23 +18,27 @@ from .diagnostics import (
 from .expansion import expand_statement
 from .imports import (
     DiscoveredModule,
+    Discovery,
     collect_import_statements,
     discover_modules,
 )
 from .module_coverage import collect_unclassified_modules
 from .namespaces import analyse_namespaces
-from .origins import build_origin_index
+from .obligations import ObligationResult
+from .origins import OriginIndex, build_origin_index
 from .policy import ArchitecturePolicy
 from .policy_keys import PolicyKeys
+from .wiring import evaluate_obligations
 
 
 @dc.dataclass(frozen=True, slots=True)
 class ArchitectureCheckResult:
     """Result from checking configured package roots.
 
-    ``config_path`` is the file that declares the assertions, or an empty
-    string when the configuration did not come from one. ``policy_keys`` names
-    the TOML keys or command-line options that supplied the settings.
+    ``config_path`` is the file that declares the assertions and obligations,
+    or an empty string when the configuration did not come from one.
+    ``policy_keys`` names the TOML keys or command-line options that supplied
+    the settings.
     """
 
     violations: tuple[ArchitectureViolation, ...]
@@ -45,6 +50,7 @@ class ArchitectureCheckResult:
     assertions: tuple[AssertionResult, ...] = ()
     config_path: str = ""
     policy_keys: PolicyKeys = dc.field(default_factory=PolicyKeys)
+    obligations: tuple[ObligationResult, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -56,9 +62,15 @@ class ArchitectureCheckResult:
         way, so a warning-only run stays green, and warning-level edges never
         fail here: they are tolerated by policy, and only
         ``--fail-on-warnings`` acts on them. A policy assertion whose decision
-        differs from its expectation always fails.
+        differs from its expectation always fails, and so does a production
+        obligation without the evidence it requires.
         """
-        failures = (self.coverage, self.unclassified_modules, self.assertions)
+        failures = (
+            self.coverage,
+            self.unclassified_modules,
+            self.assertions,
+            self.obligations,
+        )
         return not self.violations and not any(
             diagnostic.is_failure
             for diagnostics in failures
@@ -74,7 +86,23 @@ class ArchitectureCheckResult:
 
 
 def check_architecture(config: HecateConfig) -> ArchitectureCheckResult:
-    """Check every package root declared in ``config``."""
+    """Check every package root declared in ``config``.
+
+    Parameters
+    ----------
+    config : HecateConfig
+        The policy, and the packages to scan.
+
+    Returns
+    -------
+    ArchitectureCheckResult
+        Every diagnostic, and the result of each assertion and obligation.
+
+    Raises
+    ------
+    SourceError
+        If a module cannot be read or parsed.
+    """
     discoveries = tuple(
         discover_modules(package_root.root, package_root.name)
         for package_root in config.packages
@@ -104,9 +132,29 @@ def check_architecture(config: HecateConfig) -> ArchitectureCheckResult:
         assertions=evaluate_assertions(
             config.assertions, policy=config.policy, origins=ctx.origins
         ),
+        obligations=_check_obligations(config, discoveries, ctx.origins),
         config_path=str(config.source_path or ""),
         policy_keys=config.policy_keys,
     )
+
+
+def _check_obligations(
+    config: HecateConfig, discoveries: tuple[Discovery, ...], origins: OriginIndex
+) -> tuple[ObligationResult, ...]:
+    """Index every definition and evaluate the obligations, if there are any.
+
+    The index parses each module again, because the import stages keep no
+    syntax trees. A project without obligations does not pay for that.
+
+    Raises
+    ------
+    SourceError
+        If a module can no longer be read or parsed.
+    """
+    if not config.obligations:
+        return ()
+    index = build_call_index(discoveries)
+    return evaluate_obligations(config.obligations, index, origins)
 
 
 def _collect_package_edges(

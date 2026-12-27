@@ -53,6 +53,7 @@ class _OutputArgs:
     )
     show_ignored: bool = False
     show_coverage: bool = False
+    show_evidence: bool = False
     fail_on_unmatched_ignore: bool = False
     fail_on_warnings: bool = False
 
@@ -99,22 +100,27 @@ def _emit_check_output(
             result,
             show_ignored=out.show_ignored,
             show_coverage=out.show_coverage,
+            show_evidence=out.show_evidence,
             passed=passed,
         )
     )
     print(output, end="")
 
 
-def _report_unmatched_ignores(
-    result: ArchitectureCheckResult, out: _OutputArgs, *, policy: ArchitecturePolicy
-) -> None:
-    """Name each unused exception, and any assertion that failed with it."""
-    # An exception that only an assertion exercises counts as unmatched, so
-    # this path must not hide the assertion it affects.
+def _print_unmatched_ignores(result: ArchitectureCheckResult) -> None:
+    """Name each unused exception on stderr."""
     for unmatched_ignore in result.unmatched_ignores:
         print(f"hecate: unmatched ignore {unmatched_ignore}", file=sys.stderr)
-    if any(item.is_failure for item in result.assertions):
-        _emit_check_output(result, out, policy=policy, passed=False)
+
+
+def _has_unmet_requirement(result: ArchitectureCheckResult) -> bool:
+    """Return whether an assertion failed or an obligation lacks evidence."""
+    # An exception that only an assertion exercises counts as unmatched, so an
+    # early exit must not hide the assertion it affects. An unmet or undecided
+    # obligation has no other place to appear either.
+    return any(item.is_failure for item in result.assertions) or not all(
+        item.is_evidenced for item in result.obligations
+    )
 
 
 @app.command
@@ -152,8 +158,9 @@ def check(
         Architecture violations, or error-severity coverage findings, were
         found. ``unclassified_modules = "error"`` reaches this code through an
         unclassified module, and so does a policy assertion that did not
-        receive its expected outcome. ``--fail-on-warnings`` also reaches this
-        code when warning-level edges were reported.
+        receive its expected outcome or a production obligation without the
+        evidence it requires. ``--fail-on-warnings`` also reaches this code
+        when warning-level edges were reported.
     2
         Configuration, command-line, or input validation failed. This includes
         a package root that could not be walked, a scanned source file that
@@ -179,7 +186,9 @@ def check(
         print(f"hecate: {error}", file=sys.stderr)
         return 2
     if out.fail_on_unmatched_ignore and result.unmatched_ignores:
-        _report_unmatched_ignores(result, out, policy=hecate_config.policy)
+        _print_unmatched_ignores(result)
+        if _has_unmet_requirement(result):
+            _emit_check_output(result, out, policy=hecate_config.policy, passed=False)
         return 2
     # The outcome is decided before rendering so the output can never show a
     # pass notice for a run that exits non-zero. Warnings are still rendered,
