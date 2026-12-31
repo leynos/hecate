@@ -95,8 +95,8 @@ pin, and the production roots and exclusions live in `[tool.df12_skylos]` and
 `[tool.skylos]`. The command rejects missing and whitespace-only `SYMBOL` or
 `REASON` with exit code 2 and serializes its read-modify-write update with the
 ignored repository-local `.pyproject.toml.df12.lock` file. Its behaviour is
-tested in df12-python-lints and CI runs the shared-actions `df12-skylos`
-action, so this repository keeps only its configuration and exceptions.
+tested in df12-python-lints and CI runs it through `make lint`, so this
+repository keeps only its configuration and exceptions.
 
 ______________________________________________________________________
 

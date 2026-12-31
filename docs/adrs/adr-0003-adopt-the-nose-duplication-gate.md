@@ -9,9 +9,8 @@ Accepted, 2026-10-11. hecate runs the `nose` duplication gate as part of
 Update, 2026-11-13: the vendored gate scripts, their tests and the install
 recipe described below were replaced by the `df12-duplication` command from
 `df12-python-lints`, run locally through `make duplication` and in CI through
-the shared-actions `df12-duplication` action. The decision to run the gate, the
-scope, and the allow entries stand; the implementation notes below describe the
-earlier vendored form.
+`make lint`. The decision to run the gate, the scope, and the allow entries
+stand; the implementation notes below describe the earlier vendored form.
 
 Update, 2026-11-14: `[tool.nose] top` is now `0`, as concordat's
 `python-duplication-gate` rule (NS-001) requires, so the gate adjudicates every

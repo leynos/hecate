@@ -806,8 +806,7 @@ only in `[tool.nose]`. The gate refuses to run when the binary reports a
 different version, and it never compiles one from source. To use a detector
 provisioned elsewhere, set `NOSE_BIN`; a relative path resolves against the
 repository root. The gate's own behaviour and tests live in
-`df12-python-lints`, and CI runs it through the shared-actions
-`df12-duplication` action.
+`df12-python-lints`, and CI runs it through `make lint`.
 
 The gate exits `0` for a clean or fully-allowed scan and `1` when unsuppressed
 families remain. That status is what `make duplication` and `make lint` pass on

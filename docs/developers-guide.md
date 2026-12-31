@@ -1457,8 +1457,7 @@ Skylos parses source using its own runtime AST; the pinned runtime prevents
 phantom findings when the project uses newer Python syntax. The command reads
 the production roots from `[tool.df12_skylos]` and the exclusions from
 `[tool.skylos]`. The scan is limited to dead-code analysis and neither uploads
-code nor collects provenance. CI also runs the shared-actions `df12-skylos`
-action.
+code nor collects provenance. CI runs it through `make lint`.
 
 Treat each finding as dead code until a runtime caller has been verified.
 Remove genuine dead code. When static analysis cannot see an intentional
@@ -1979,9 +1978,8 @@ and correct. Set `NOSE_BIN` to run a detector provisioned elsewhere; a relative
 path resolves against the repository root. Source compilation never happens, so
 a missing release artefact fails provisioning rather than starting a build. The
 gate's behaviour, tests, and benchmarks live in `df12-python-lints`; CI runs it
-through the shared-actions `df12-duplication` action. Bumping the package pin
-means editing `DF12_PYTHON_LINTS_SHA` here and the action SHA in
-`.github/workflows/ci.yml`.
+through `make lint`. Bumping the package pin means editing
+`DF12_PYTHON_LINTS_SHA` here.
 
 The detector is `nose`, the Rust-built `nose-cli` from
 <https://github.com/corca-ai/nose>, pinned at the revision recorded in
