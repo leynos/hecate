@@ -19,7 +19,7 @@ family and the report is not capped. Statements below about `top = 30` or a
 ranking bound describe the earlier decision; at `top = 0` they no longer apply.
 The 5 families reported at `top = 0` were already allowed.
 
-Amended on 2026-12-31: see [Amendments](#amendments).
+Amended by ADR-0009 (2026-12-31): see [Amendments](#amendments).
 
 ## Date
 
@@ -188,6 +188,8 @@ findings.
 ## Amendments
 
 ### 2026-12-31: CI route
+
+Amended by [ADR-0009](adr-0009-gates-run-through-make-lint.md).
 
 CI no longer calls the shared-actions `df12-duplication` action. The job
 already runs `make lint`, which runs the gate, so the separate step only
