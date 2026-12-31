@@ -19,9 +19,11 @@ family and the report is not capped. Statements below about `top = 30` or a
 ranking bound describe the earlier decision; at `top = 0` they no longer apply.
 The 5 families reported at `top = 0` were already allowed.
 
+Amended by ADR-0009 (2026-12-31): see [Amendments](#amendments).
+
 ## Date
 
-2026-10-11.
+2026-10-11, last updated 2026-12-31.
 
 ## Context and problem statement
 
@@ -182,3 +184,14 @@ once, on evidence that does not depend on the application being scanned. What
 does depend on the repository — the scan roots, the exceptions, and the fixes
 for the duplication it reports — was decided here on this repository's own
 findings.
+
+## Amendments
+
+### 2026-12-31: CI route
+
+Amended by [ADR-0009](adr-0009-run-the-gates-in-ci-through-make-lint.md).
+
+CI no longer calls the shared-actions `df12-duplication` action. The job
+already runs `make lint`, which runs the gate, so the separate step only
+repeated it. This replaces the CI route named earlier in this record; the rest
+stands.
