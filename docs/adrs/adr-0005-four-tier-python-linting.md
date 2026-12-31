@@ -7,8 +7,7 @@ Renumbered from 0002 on 2026-11-23 (duplicate number).
 Accepted. The Python commit gate combines format verification, Ruff,
 PyPy-backed Pylint and Skylos dead-code detection.
 
-Amended on 2026-12-31: see
-[the CI route addendum](#addendum-ci-route-2026-12-31).
+Amended on 2026-12-31: see [Amendments](#amendments).
 
 ## Date
 
@@ -106,7 +105,9 @@ ______________________________________________________________________
 [^1]: Dependabot pull request #129, closed:
     <https://github.com/leynos/hecate/pull/129>.
 
-## Addendum: CI route (2026-12-31)
+## Amendments
+
+### 2026-12-31: CI route
 
 CI no longer calls the shared-actions `df12-skylos` action. The job already runs
 `make lint`, which runs the gate, so the separate step only repeated it. This
