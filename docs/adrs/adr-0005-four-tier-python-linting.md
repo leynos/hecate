@@ -11,7 +11,7 @@ Amended by ADR-0009 (2026-12-31): see [Amendments](#amendments).
 
 ## Date
 
-2026-08-24, last updated 2026-11-23.
+2026-08-24, last updated 2026-12-31.
 
 ## Context and problem statement
 
@@ -109,7 +109,7 @@ ______________________________________________________________________
 
 ### 2026-12-31: CI route
 
-Amended by [ADR-0009](adr-0009-gates-run-through-make-lint.md).
+Amended by [ADR-0009](adr-0009-run-the-gates-in-ci-through-make-lint.md).
 
 CI no longer calls the shared-actions `df12-skylos` action. The job already runs
 `make lint`, which runs the gate, so the separate step only repeated it. This
