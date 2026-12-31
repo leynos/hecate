@@ -32,7 +32,7 @@ jobs:
       - name: Check the CV-005 contracts
         run: make test-workflow-contracts
       - name: Install Makefile parser
-        uses: leynos/shared-actions/.github/actions/install-makeutil@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/install-makeutil@62a957a438b6de45c1b7dc797b9289043b7b5daa
         with:
           version: '0.1.2'
       - name: Install CLI tools
@@ -48,7 +48,7 @@ jobs:
       - name: Install mdtablefix
         # `make check-fmt` runs `mdtablefix --check --git --include-untracked`;
         # this pins the version the estate formats with.
-        uses: leynos/shared-actions/.github/actions/install-mdtablefix@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/install-mdtablefix@62a957a438b6de45c1b7dc797b9289043b7b5daa
         with:
           version: "0.6.1"
 
@@ -69,15 +69,15 @@ jobs:
         run: make spelling
 
       - name: Install the YAML lint tools
-        uses: leynos/shared-actions/.github/actions/install-yaml-lint@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/install-yaml-lint@62a957a438b6de45c1b7dc797b9289043b7b5daa
       - name: Run lint gate
         run: make lint
 
       - name: Dead-code gate
-        uses: leynos/shared-actions/.github/actions/df12-skylos@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/df12-skylos@62a957a438b6de45c1b7dc797b9289043b7b5daa
 
       - name: Duplication gate
-        uses: leynos/shared-actions/.github/actions/df12-duplication@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/df12-duplication@62a957a438b6de45c1b7dc797b9289043b7b5daa
 
       - name: Run typechecker
         run: make typecheck
@@ -91,7 +91,7 @@ jobs:
       # published.
       - name: Test and Measure Coverage
         if: github.event_name == 'pull_request'
-        uses: leynos/shared-actions/.github/actions/generate-coverage@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/generate-coverage@62a957a438b6de45c1b7dc797b9289043b7b5daa
         with:
           language: python
           python-source: ./hecate
