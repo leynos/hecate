@@ -7,6 +7,9 @@ Renumbered from 0002 on 2026-11-23 (duplicate number).
 Accepted. The Python commit gate combines format verification, Ruff,
 PyPy-backed Pylint and Skylos dead-code detection.
 
+Amended on 2026-12-31: see
+[the CI route addendum](#addendum-ci-route-2026-12-31).
+
 ## Date
 
 2026-08-24, last updated 2026-11-23.
@@ -95,10 +98,16 @@ pin, and the production roots and exclusions live in `[tool.df12_skylos]` and
 `[tool.skylos]`. The command rejects missing and whitespace-only `SYMBOL` or
 `REASON` with exit code 2 and serializes its read-modify-write update with the
 ignored repository-local `.pyproject.toml.df12.lock` file. Its behaviour is
-tested in df12-python-lints and CI runs it through `make lint`, so this
-repository keeps only its configuration and exceptions.
+tested in df12-python-lints and CI runs the shared-actions `df12-skylos`
+action, so this repository keeps only its configuration and exceptions.
 
 ______________________________________________________________________
 
 [^1]: Dependabot pull request #129, closed:
     <https://github.com/leynos/hecate/pull/129>.
+
+## Addendum: CI route (2026-12-31)
+
+CI no longer calls the shared-actions `df12-skylos` action. The job already runs
+`make lint`, which runs the gate, so the separate step only repeated it. This
+replaces the CI route named earlier in this record; the rest stands.
