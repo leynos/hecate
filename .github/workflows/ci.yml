@@ -32,7 +32,7 @@ jobs:
       - name: Check the CV-005 contracts
         run: make test-workflow-contracts
       - name: Install Makefile parser
-        uses: leynos/shared-actions/.github/actions/install-makeutil@62a957a438b6de45c1b7dc797b9289043b7b5daa
+        uses: leynos/shared-actions/.github/actions/install-makeutil@cf35217c1372ad9ab76a841fb642b84ee3b98da7
         with:
           version: '0.1.2'
       - name: Install CLI tools
@@ -48,7 +48,7 @@ jobs:
       - name: Install mdtablefix
         # `make check-fmt` runs `mdtablefix --check --git --include-untracked`;
         # this pins the version the estate formats with.
-        uses: leynos/shared-actions/.github/actions/install-mdtablefix@62a957a438b6de45c1b7dc797b9289043b7b5daa
+        uses: leynos/shared-actions/.github/actions/install-mdtablefix@cf35217c1372ad9ab76a841fb642b84ee3b98da7
         with:
           version: "0.6.1"
 
@@ -69,7 +69,7 @@ jobs:
         run: make spelling
 
       - name: Install the YAML lint tools
-        uses: leynos/shared-actions/.github/actions/install-yaml-lint@62a957a438b6de45c1b7dc797b9289043b7b5daa
+        uses: leynos/shared-actions/.github/actions/install-yaml-lint@cf35217c1372ad9ab76a841fb642b84ee3b98da7
       - name: Run lint gate
         run: make lint
 
@@ -85,7 +85,7 @@ jobs:
       # published.
       - name: Test and Measure Coverage
         if: github.event_name == 'pull_request'
-        uses: leynos/shared-actions/.github/actions/generate-coverage@62a957a438b6de45c1b7dc797b9289043b7b5daa
+        uses: leynos/shared-actions/.github/actions/generate-coverage@cf35217c1372ad9ab76a841fb642b84ee3b98da7
         with:
           language: python
           python-source: ./hecate
