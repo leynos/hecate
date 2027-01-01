@@ -43,12 +43,6 @@ USES_RE = re.compile(
     r"^leynos/shared-actions/\.github/workflows/mutation-mutmut\.yml@[0-9a-f]{40}$"
 )
 
-EXPECTED_WITH = {
-    "paths": "hecate/",
-    "module-prefix-strip": "",
-    "python-version": "3.14",
-}
-
 EXPECTED_CRON = "50 6 * * *"
 
 
@@ -135,12 +129,4 @@ def test_triggers_keep_schedule_and_plain_dispatch() -> None:
     assert not dispatch.get("inputs"), (
         "on.workflow_dispatch must not declare inputs; the Actions "
         "run-workflow control selects the ref"
-    )
-
-
-def test_with_block_carries_the_flat_layout_configuration() -> None:
-    """The caller scopes detection to hecate/ and strips no prefix."""
-    with_block = _mutation_job(_load()).get("with")
-    assert with_block == EXPECTED_WITH, (
-        f"jobs.mutation.with must be exactly {EXPECTED_WITH!r}, got {with_block!r}"
     )

@@ -444,6 +444,12 @@ enable = [
 ]
 
 [tool.mutmut]
+# This test nests to the recursion limit; mutmut's trampolines add frames to
+# every call, so under mutation it overflows for reasons the project does not have.
+pytest_add_cli_args = [
+    "--deselect=tests/test_call_arguments.py::test_deeply_nested_calls_stay_cheap",
+    "--deselect=tests/test_call_classes.py::test_long_call_chain_takes_linear_time",
+]
 source_paths = ["hecate/"]
 pytest_add_cli_args_test_selection = ["tests/"]
 
