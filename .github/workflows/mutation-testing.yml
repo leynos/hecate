@@ -20,6 +20,8 @@ jobs:
       id-token: write # OIDC workflow-source resolution
     uses: leynos/shared-actions/.github/workflows/mutation-mutmut.yml@cf35217c1372ad9ab76a841fb642b84ee3b98da7
     with:
+      # The Makefile contract tests need makeutil.
+      install-makeutil: true
       paths: "hecate/"
       module-prefix-strip: ""
       python-version: "3.14"
